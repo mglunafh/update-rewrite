@@ -2,6 +2,18 @@ plugins {
     id 'base'
 }
 
+group = 'dev.burufi.rewrite'
+version = '0.0.1-SNAPSHOT'
+
+subprojects {
+    group = rootProject.group
+    version = rootProject.version
+
+    repositories {
+        mavenCentral()
+    }
+}
+
 wrapper {
     distributionUrl = 'https://services.gradle.org/distributions/gradle-6.0.1-bin.zip'
 }
