@@ -1,0 +1,15 @@
+spring:
+  application:
+    name: downstream-service
+
+downstream:
+  instance-id: ${INSTANCE_ID:local}
+  catalog:
+    delay-ms: ${CATALOG_DELAY_MS:0}
+    failure-status: ${CATALOG_FAILURE_STATUS:}
+  pricing:
+    delay-ms: ${PRICING_DELAY_MS:0}
+    failure-status: ${PRICING_FAILURE_STATUS:}
+  availability:
+    delay-ms: ${AVAILABILITY_DELAY_MS:0}
+    failure-status: ${AVAILABILITY_FAILURE_STATUS:}

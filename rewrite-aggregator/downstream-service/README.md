@@ -1,0 +1,74 @@
+# Downstream Service
+
+A Spring Boot application that simulates the catalog, pricing, and
+availability providers used by the aggregator.
+
+## API
+
+All endpoints accept the same JSON request body and return a response section
+containing business `data` and response `techData`.
+
+| Endpoint | Response data |
+| --- | --- |
+| `POST /catalog/details` | Product information. |
+| `POST /pricing/details` | Price and currency. |
+| `POST /availability/details` | Stock quantity and availability. |
+
+Example request:
+
+```json
+{
+  "productId": "product-100",
+  "techData": {
+    "requestId": "request-123"
+  }
+}
+```
+
+Example pricing response:
+
+```json
+{
+  "data": {
+    "productId": "product-100",
+    "amount": 79.90,
+    "currency": "EUR"
+  },
+  "techData": {
+    "requestId": "request-123",
+    "serviceName": "pricing",
+    "instanceId": "local",
+    "elapsedMs": 3,
+    "responseCode": "OK",
+    "errorMessage": null
+  }
+}
+```
+
+Successful responses use response code `OK`. HTTP errors use `HTTP_ERROR` and
+include an `errorMessage` where appropriate.
+
+## Fixtures
+
+| Product ID    | Name              | Category    | Price      | Quantity |
+|---------------|-------------------|-------------|------------|----------|
+| `product-100` | Wireless keyboard | Accessories | EUR 79.90  | 12       |
+| `product-200` | External monitor  | Displays    | EUR 349.00 | 4        |
+| `product-300` | USB-C dock        | Accessories | EUR 49.90  | 0        |
+
+## Configuration
+
+| Variable                      | Default | Purpose                                 |
+|-------------------------------|---------|-----------------------------------------|
+| `INSTANCE_ID`                 | `local` | Value for `techData.instanceId`.        |
+| `SPRING_PROFILES_ACTIVE`      | None    | Optional provider profile.              |
+| `CATALOG_DELAY_MS`            | `0`     | Catalog response delay in milliseconds. |
+| `CATALOG_FAILURE_STATUS`      | None    | Optional catalog HTTP failure code.     |
+| `PRICING_DELAY_MS`            | `0`     | Pricing response delay in milliseconds. |
+| `PRICING_FAILURE_STATUS`      | None    | Optional pricing HTTP failure code.     |
+| `AVAILABILITY_DELAY_MS`       | `0`     | Availability delay in milliseconds.     |
+| `AVAILABILITY_FAILURE_STATUS` | None    | Optional availability failure code.     |
+
+Supported provider profiles are `catalog`, `pricing`, and `availability`.
+Profiles change the default instance ID; all endpoints remain enabled.
+An explicit `INSTANCE_ID` overrides the profile default.

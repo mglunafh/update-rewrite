@@ -1,0 +1,2 @@
+downstream:
+  instance-id: ${INSTANCE_ID:availability}
