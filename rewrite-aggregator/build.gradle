@@ -1,0 +1,7 @@
+plugins {
+    id 'base'
+}
+
+wrapper {
+    distributionUrl = 'https://services.gradle.org/distributions/gradle-6.0.1-bin.zip'
+}
