@@ -1,0 +1,36 @@
+spring:
+  application:
+    name: aggregator
+
+aggregator:
+  instance-id: ${INSTANCE_ID:local}
+
+downstream:
+  catalog-url: ${CATALOG_URL:http://localhost:8081}
+  pricing-url: ${PRICING_URL:http://localhost:8081}
+  availability-url: ${AVAILABILITY_URL:http://localhost:8081}
+
+feign:
+  hystrix:
+    enabled: false
+  client:
+    config:
+      default:
+        connectTimeout: 1000
+        readTimeout: 2000
+
+hystrix:
+  command:
+    default:
+      execution:
+        isolation:
+          thread:
+            # Allow Feign's read timeout to fire before the Hystrix timeout.
+            timeoutInMilliseconds: 3000
+  threadpool:
+    catalog:
+      coreSize: 10
+    pricing:
+      coreSize: 10
+    availability:
+      coreSize: 10
