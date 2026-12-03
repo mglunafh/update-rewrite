@@ -9,6 +9,7 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class ProductDetailsResponse {
 
+    private ResponseSection<ProductReference> resolution;
     private ResponseSection<ProductInfo> product;
     private ResponseSection<PriceInfo> price;
     private ResponseSection<AvailabilityInfo> availability;

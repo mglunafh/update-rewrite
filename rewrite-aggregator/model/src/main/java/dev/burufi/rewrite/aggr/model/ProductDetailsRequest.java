@@ -10,5 +10,6 @@ import lombok.NoArgsConstructor;
 public class ProductDetailsRequest {
 
     private String productId;
+    private String productName;
     private RequestTechData techData;
 }
