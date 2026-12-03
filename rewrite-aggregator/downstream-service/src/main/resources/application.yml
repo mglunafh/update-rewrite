@@ -4,6 +4,9 @@ spring:
 
 downstream:
   instance-id: ${INSTANCE_ID:local}
+  resolver:
+    delay-ms: ${RESOLVER_DELAY_MS:0}
+    failure-status: ${RESOLVER_FAILURE_STATUS:}
   catalog:
     delay-ms: ${CATALOG_DELAY_MS:0}
     failure-status: ${CATALOG_FAILURE_STATUS:}

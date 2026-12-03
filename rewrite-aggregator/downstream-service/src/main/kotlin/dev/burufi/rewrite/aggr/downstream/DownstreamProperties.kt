@@ -6,6 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties
 class DownstreamProperties {
 
     var instanceId: String = "local"
+    var resolver: EndpointProperties = EndpointProperties()
     var catalog: EndpointProperties = EndpointProperties()
     var pricing: EndpointProperties = EndpointProperties()
     var availability: EndpointProperties = EndpointProperties()

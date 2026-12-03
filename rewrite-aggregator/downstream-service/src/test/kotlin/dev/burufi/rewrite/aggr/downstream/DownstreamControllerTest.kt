@@ -75,6 +75,69 @@ class DownstreamControllerTest {
             .andExpect(jsonPath("$.techData.requestId").isNotEmpty())
     }
 
+    @Test
+    fun `resolves a product reference by product id`() {
+        mockMvc.perform(post("/resolver/details").request())
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.productId").value("product-100"))
+            .andExpect(jsonPath("$.data.name").value("Wireless keyboard"))
+            .andExpect(jsonPath("$.techData.requestId").value(REQUEST_ID))
+            .andExpect(jsonPath("$.techData.serviceName").value("resolver"))
+            .andExpect(jsonPath("$.techData.responseCode").value("OK"))
+    }
+
+    @Test
+    fun `resolves a product reference by product name`() {
+        mockMvc.perform(post("/resolver/details").requestWithName("External monitor"))
+            .andExpect(status().isOk())
+            .andExpect(jsonPath("$.data.productId").value("product-200"))
+            .andExpect(jsonPath("$.data.name").value("External monitor"))
+            .andExpect(jsonPath("$.techData.requestId").value(REQUEST_ID))
+    }
+
+    @Test
+    fun `returns not found when the product name cannot be resolved`() {
+        mockMvc.perform(post("/resolver/details").requestWithName("Missing product"))
+            .andExpect(status().isNotFound())
+            .andExpect(jsonPath("$.data").doesNotExist())
+            .andExpect(jsonPath("$.techData.responseCode").value("HTTP_ERROR"))
+            .andExpect(
+                jsonPath("$.techData.errorMessage")
+                    .value("Product with name 'Missing product' was not found")
+            )
+    }
+
+    @Test
+    fun `rejects a resolver request without product id or name`() {
+        mockMvc.perform(
+            post("/resolver/details")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"techData":{"requestId":"$REQUEST_ID"}}""")
+        )
+            .andExpect(status().isBadRequest())
+            .andExpect(jsonPath("$.data").doesNotExist())
+            .andExpect(jsonPath("$.techData.responseCode").value("HTTP_ERROR"))
+            .andExpect(
+                jsonPath("$.techData.errorMessage")
+                    .value("Either productId or productName must be provided")
+            )
+    }
+
+    private fun MockHttpServletRequestBuilder.requestWithName(
+        productName: String
+    ): MockHttpServletRequestBuilder =
+        contentType(MediaType.APPLICATION_JSON)
+            .content(
+                """
+                {
+                  "productName": "$productName",
+                  "techData": {
+                    "requestId": "$REQUEST_ID"
+                  }
+                }
+                """.trimIndent()
+            )
+
     private fun MockHttpServletRequestBuilder.request(
         productId: String = "product-100"
     ): MockHttpServletRequestBuilder =

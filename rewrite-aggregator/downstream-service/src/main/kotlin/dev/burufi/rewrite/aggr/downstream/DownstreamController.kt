@@ -4,6 +4,7 @@ import dev.burufi.rewrite.aggr.model.AvailabilityInfo
 import dev.burufi.rewrite.aggr.model.PriceInfo
 import dev.burufi.rewrite.aggr.model.ProductDetailsRequest
 import dev.burufi.rewrite.aggr.model.ProductInfo
+import dev.burufi.rewrite.aggr.model.ProductReference
 import dev.burufi.rewrite.aggr.model.ResponseCode
 import dev.burufi.rewrite.aggr.model.ResponseSection
 import dev.burufi.rewrite.aggr.model.ResponseTechData
@@ -20,6 +21,24 @@ class DownstreamController(
     private val properties: DownstreamProperties,
     private val fixtureData: FixtureData
 ) {
+
+    @PostMapping("/resolver/details")
+    fun resolver(
+        @RequestBody request: ProductDetailsRequest
+    ): ResponseEntity<ResponseSection<ProductReference>> =
+        respond(
+            request = request,
+            serviceName = "resolver",
+            endpoint = properties.resolver,
+            noDataStatus = if (request.hasProductQuery()) {
+                HttpStatus.NOT_FOUND
+            } else {
+                HttpStatus.BAD_REQUEST
+            },
+            noDataMessage = { resolverNoDataMessage(it) }
+        ) {
+            fixtureData.reference(it)
+        }
 
     @PostMapping("/catalog/details")
     fun catalog(
@@ -49,6 +68,10 @@ class DownstreamController(
         request: ProductDetailsRequest,
         serviceName: String,
         endpoint: DownstreamProperties.EndpointProperties,
+        noDataStatus: HttpStatus = HttpStatus.NOT_FOUND,
+        noDataMessage: (ProductDetailsRequest) -> String = {
+            "Product '${it.productId}' was not found"
+        },
         dataProvider: (ProductDetailsRequest) -> T?
     ): ResponseEntity<ResponseSection<T>> {
         val startedAtNanos = System.nanoTime()
@@ -59,12 +82,20 @@ class DownstreamController(
 
         val failureStatus = endpoint.failureStatus
         val data = if (failureStatus == null) dataProvider(request) else null
+        val dataMissing = failureStatus == null && data == null
         val status = when {
             failureStatus != null -> HttpStatus.valueOf(failureStatus)
-            data == null -> HttpStatus.NOT_FOUND
+            data == null -> noDataStatus
             else -> HttpStatus.OK
         }
-        val techData = responseTechData(request, serviceName, startedAtNanos, status)
+        val techData = responseTechData(
+            request,
+            serviceName,
+            startedAtNanos,
+            status,
+            dataMissing,
+            noDataMessage
+        )
 
         return ResponseEntity.status(status).body(ResponseSection<T>(data, techData))
     }
@@ -73,16 +104,19 @@ class DownstreamController(
         request: ProductDetailsRequest,
         serviceName: String,
         startedAtNanos: Long,
-        status: HttpStatus
+        status: HttpStatus,
+        dataMissing: Boolean,
+        noDataMessage: (ProductDetailsRequest) -> String
     ): ResponseTechData {
         val requestId = request.techData?.requestId
             ?.takeUnless { it.isBlank() }
             ?: UUID.randomUUID().toString()
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAtNanos)
         val responseCode = if (status == HttpStatus.OK) ResponseCode.OK else ResponseCode.HTTP_ERROR
-        val errorMessage = when (status) {
-            HttpStatus.OK -> null
-            HttpStatus.NOT_FOUND -> "Product '${request.productId}' was not found"
+        val errorMessage = when {
+            status == HttpStatus.OK -> null
+            dataMissing -> noDataMessage(request)
+            status == HttpStatus.NOT_FOUND -> "Product '${request.productId}' was not found"
             else -> "Request failed with configured HTTP status ${status.value()}"
         }
 
@@ -95,4 +129,14 @@ class DownstreamController(
             errorMessage
         )
     }
+
+    private fun resolverNoDataMessage(request: ProductDetailsRequest): String = when {
+        !request.productId.isNullOrBlank() -> "Product '${request.productId}' was not found"
+        !request.productName.isNullOrBlank() ->
+            "Product with name '${request.productName}' was not found"
+        else -> "Either productId or productName must be provided"
+    }
+
+    private fun ProductDetailsRequest.hasProductQuery(): Boolean =
+        !productId.isNullOrBlank() || !productName.isNullOrBlank()
 }

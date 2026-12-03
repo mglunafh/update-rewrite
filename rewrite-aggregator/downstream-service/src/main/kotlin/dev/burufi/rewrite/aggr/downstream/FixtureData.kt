@@ -2,9 +2,11 @@ package dev.burufi.rewrite.aggr.downstream
 
 import dev.burufi.rewrite.aggr.model.AvailabilityInfo
 import dev.burufi.rewrite.aggr.model.PriceInfo
+import dev.burufi.rewrite.aggr.model.ProductDetailsRequest
 import dev.burufi.rewrite.aggr.model.ProductInfo
-import java.math.BigDecimal
+import dev.burufi.rewrite.aggr.model.ProductReference
 import org.springframework.stereotype.Component
+import java.math.BigDecimal
 
 @Component
 class FixtureData {
@@ -41,6 +43,19 @@ class FixtureData {
         "product-200" to AvailabilityInfo("product-200", 4, true),
         "product-300" to AvailabilityInfo("product-300", 0, false)
     )
+
+    private val references = products.mapValues { (productId, product) ->
+        ProductReference(productId, product.name)
+    }
+
+    fun reference(request: ProductDetailsRequest): ProductReference? {
+        request.productId?.takeUnless { it.isBlank() }?.let { productId ->
+            return references[productId]
+        }
+
+        val productName = request.productName?.takeUnless { it.isBlank() } ?: return null
+        return references.values.firstOrNull { it.name == productName }
+    }
 
     fun product(productId: String): ProductInfo? = products[productId]
 

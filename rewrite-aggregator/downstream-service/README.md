@@ -1,6 +1,6 @@
 # Downstream Service
 
-A Spring Boot application that simulates the catalog, pricing, and
+A Spring Boot application that simulates the resolver, catalog, pricing, and
 availability providers used by the aggregator.
 
 ## API
@@ -10,6 +10,7 @@ containing business `data` and response `techData`.
 
 | Endpoint | Response data |
 | --- | --- |
+| `POST /resolver/details` | Product reference resolved by product ID or name. |
 | `POST /catalog/details` | Product information. |
 | `POST /pricing/details` | Price and currency. |
 | `POST /availability/details` | Stock quantity and availability. |
@@ -24,6 +25,10 @@ Example request:
   }
 }
 ```
+
+For `/resolver/details`, `productId` can be replaced by `productName`, for example
+`"productName": "Wireless keyboard"`. The resolver returns at most one
+`ProductReference` containing the resolved `productId` and product `name`.
 
 Example pricing response:
 
@@ -62,6 +67,8 @@ include an `errorMessage` where appropriate.
 |-------------------------------|---------|-----------------------------------------|
 | `INSTANCE_ID`                 | `local` | Value for `techData.instanceId`.        |
 | `SPRING_PROFILES_ACTIVE`      | None    | Optional provider profile.              |
+| `RESOLVER_DELAY_MS`           | `0`     | Resolver response delay in milliseconds. |
+| `RESOLVER_FAILURE_STATUS`     | None    | Optional resolver HTTP failure code.     |
 | `CATALOG_DELAY_MS`            | `0`     | Catalog response delay in milliseconds. |
 | `CATALOG_FAILURE_STATUS`      | None    | Optional catalog HTTP failure code.     |
 | `PRICING_DELAY_MS`            | `0`     | Pricing response delay in milliseconds. |
@@ -69,6 +76,6 @@ include an `errorMessage` where appropriate.
 | `AVAILABILITY_DELAY_MS`       | `0`     | Availability delay in milliseconds.     |
 | `AVAILABILITY_FAILURE_STATUS` | None    | Optional availability failure code.     |
 
-Supported provider profiles are `catalog`, `pricing`, and `availability`.
+Supported provider profiles are `resolver`, `catalog`, `pricing`, and `availability`.
 Profiles change the default instance ID; all endpoints remain enabled.
 An explicit `INSTANCE_ID` overrides the profile default.
