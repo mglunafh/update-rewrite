@@ -32,7 +32,11 @@ class CatalogClientDecoratorTest :
         """.trimIndent()
 
     override fun createDecorator(client: CatalogClient) =
-        CatalogClientHystrixDecorator(client, AggregatorProperties(instanceId = "aggregator-test"))
+        CatalogClientHystrixDecorator(
+            client,
+            AggregatorProperties(instanceId = "aggregator-test"),
+            downstreamErrorResponseExtractor
+        )
 
     override fun execute(
         decorator: CatalogClientHystrixDecorator,

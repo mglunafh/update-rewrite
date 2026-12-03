@@ -20,7 +20,8 @@ import java.net.SocketTimeoutException
 @Component
 class AvailabilityClientHystrixDecorator(
     private val availabilityClient: AvailabilityClient,
-    private val properties: AggregatorProperties
+    private val properties: AggregatorProperties,
+    private val downstreamErrorResponseExtractor: DownstreamErrorResponseExtractor
 ) {
 
     @HystrixCommand(
@@ -35,11 +36,19 @@ class AvailabilityClientHystrixDecorator(
         request: ProductDetailsRequest,
         cause: Throwable
     ): ResponseSection<AvailabilityInfo> {
+        val downstreamResponse = downstreamErrorResponseExtractor.extract(
+            cause,
+            AvailabilityInfo::class.java
+        )
+        if (downstreamResponse != null) {
+            logger.warn("Availability request failed; reusing downstream HTTP error response", cause)
+            return downstreamResponse
+        }
+
         val failure = describeFailure(cause)
         logger.warn("Availability request failed; returning ${failure.responseCode} fallback", cause)
 
-        return ResponseSection<AvailabilityInfo>(
-            null,
+        return LocalFallbackResponseSection<AvailabilityInfo>(
             ResponseTechData(
                 request.techData?.requestId.orEmpty(),
                 "availability",

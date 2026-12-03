@@ -32,7 +32,11 @@ class PricingClientDecoratorTest :
         """.trimIndent()
 
     override fun createDecorator(client: PricingClient) =
-        PricingClientHystrixDecorator(client, AggregatorProperties(instanceId = "aggregator-test"))
+        PricingClientHystrixDecorator(
+            client,
+            AggregatorProperties(instanceId = "aggregator-test"),
+            downstreamErrorResponseExtractor
+        )
 
     override fun execute(
         decorator: PricingClientHystrixDecorator,

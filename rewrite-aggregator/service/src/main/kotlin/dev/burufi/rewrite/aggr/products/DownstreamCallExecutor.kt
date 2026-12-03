@@ -1,7 +1,7 @@
 package dev.burufi.rewrite.aggr.products
 
-import dev.burufi.rewrite.aggr.model.ResponseCode
 import dev.burufi.rewrite.aggr.model.ResponseSection
+import dev.burufi.rewrite.aggr.products.client.LocalFallbackResponseSection
 import reactor.core.publisher.Mono
 import reactor.core.scheduler.Schedulers
 import java.util.concurrent.TimeUnit
@@ -16,7 +16,7 @@ object DownstreamCallExecutor {
             val startedAtNanos = System.nanoTime()
             val response = call()
 
-            if (response.techData.responseCode != ResponseCode.OK) {
+            if (response is LocalFallbackResponseSection) {
                 response.techData.elapsedMs = TimeUnit.NANOSECONDS.toMillis(
                     System.nanoTime() - startedAtNanos
                 )

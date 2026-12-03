@@ -1,5 +1,6 @@
 package dev.burufi.rewrite.aggr.downstream
 
+import org.hamcrest.Matchers.greaterThanOrEqualTo
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
@@ -17,6 +18,9 @@ class DownstreamControllerTest {
 
     @Autowired
     private lateinit var mockMvc: MockMvc
+
+    @Autowired
+    private lateinit var properties: DownstreamProperties
 
     @Test
     fun `returns catalog data and propagated request id`() {
@@ -62,6 +66,39 @@ class DownstreamControllerTest {
                 jsonPath("$.techData.errorMessage")
                     .value("Product 'missing-product' was not found")
             )
+    }
+
+    @Test
+    fun `returns configured HTTP failure with structured technical metadata`() {
+        properties.pricing.failureStatus = 500
+        try {
+            mockMvc.perform(post("/pricing/details").request())
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.data").doesNotExist())
+                .andExpect(jsonPath("$.techData.requestId").value(REQUEST_ID))
+                .andExpect(jsonPath("$.techData.serviceName").value("pricing"))
+                .andExpect(jsonPath("$.techData.instanceId").value("local"))
+                .andExpect(jsonPath("$.techData.elapsedMs").isNumber())
+                .andExpect(jsonPath("$.techData.responseCode").value("HTTP_ERROR"))
+                .andExpect(
+                    jsonPath("$.techData.errorMessage")
+                        .value("Request failed with configured HTTP status 500")
+                )
+        } finally {
+            properties.pricing.failureStatus = null
+        }
+    }
+
+    @Test
+    fun `includes configured delay in elapsed time`() {
+        properties.catalog.delayMs = 50
+        try {
+            mockMvc.perform(post("/catalog/details").request())
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.techData.elapsedMs").value(greaterThanOrEqualTo(25)))
+        } finally {
+            properties.catalog.delayMs = 0
+        }
     }
 
     @Test

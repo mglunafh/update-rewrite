@@ -32,7 +32,8 @@ class ProductResolverClientDecoratorTest :
     override fun createDecorator(client: ProductResolverClient) =
         ProductResolverClientHystrixDecorator(
             client,
-            AggregatorProperties(instanceId = "aggregator-test")
+            AggregatorProperties(instanceId = "aggregator-test"),
+            downstreamErrorResponseExtractor
         )
 
     override fun execute(

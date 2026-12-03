@@ -1,5 +1,6 @@
 package dev.burufi.rewrite.aggr.products.client
 
+import com.fasterxml.jackson.databind.ObjectMapper
 import com.github.tomakehurst.wiremock.WireMockServer
 import com.github.tomakehurst.wiremock.client.ResponseDefinitionBuilder
 import com.github.tomakehurst.wiremock.client.WireMock.aResponse
@@ -52,6 +53,8 @@ import java.util.concurrent.TimeUnit
  */
 abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
 
+    protected val downstreamErrorResponseExtractor = DownstreamErrorResponseExtractor(ObjectMapper())
+
     protected abstract val clientClass: Class<C>
     protected abstract val decoratorClass: Class<D>
     protected abstract val endpointPath: String
@@ -102,6 +105,69 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
             response,
             ResponseCode.HTTP_ERROR,
             "$providerDisplayName service returned HTTP $status"
+        )
+        verifyRequestId()
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = [400, 500])
+    fun `reuses structured downstream HTTP error response`(status: Int) {
+        stubResponse(
+            aResponse()
+                .withStatus(status)
+                .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .withBody(structuredErrorBody(status))
+        )
+
+        val response = execute(hystrixDecorator(), request())
+
+        assertNull(response.data)
+        assertEquals(REQUEST_ID, response.techData.requestId)
+        assertEquals(providerName, response.techData.serviceName)
+        assertEquals("$providerName-test", response.techData.instanceId)
+        assertEquals(23, response.techData.elapsedMs)
+        assertEquals(ResponseCode.HTTP_ERROR, response.techData.responseCode)
+        assertEquals(
+            "Request failed with configured HTTP status $status",
+            response.techData.errorMessage
+        )
+        verifyRequestId()
+    }
+
+    @Test
+    fun `returns generic HTTP_ERROR fallback when downstream error body is malformed`() {
+        stubResponse(
+            aResponse()
+                .withStatus(HttpStatus.INTERNAL_SERVER_ERROR.value())
+                .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .withBody("{not-json")
+        )
+
+        val response = execute(hystrixDecorator(), request())
+
+        assertFallback(
+            response,
+            ResponseCode.HTTP_ERROR,
+            "$providerDisplayName service returned HTTP 500"
+        )
+        verifyRequestId()
+    }
+
+    @Test
+    fun `returns generic HTTP_ERROR fallback when downstream error body has no tech data`() {
+        stubResponse(
+            aResponse()
+                .withStatus(HttpStatus.INTERNAL_SERVER_ERROR.value())
+                .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .withBody("""{"data":null}""")
+        )
+
+        val response = execute(hystrixDecorator(), request())
+
+        assertFallback(
+            response,
+            ResponseCode.HTTP_ERROR,
+            "$providerDisplayName service returned HTTP 500"
         )
         verifyRequestId()
     }
@@ -271,6 +337,21 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
             .withBody(successBody())
         return if (delayMs > 0) response.withFixedDelay(delayMs) else response
     }
+
+    private fun structuredErrorBody(status: Int) =
+        """
+        {
+          "data": null,
+          "techData": {
+            "requestId": "$REQUEST_ID",
+            "serviceName": "$providerName",
+            "instanceId": "$providerName-test",
+            "elapsedMs": 23,
+            "responseCode": "HTTP_ERROR",
+            "errorMessage": "Request failed with configured HTTP status $status"
+          }
+        }
+        """.trimIndent()
 
     private fun successBody() =
         """

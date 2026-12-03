@@ -20,7 +20,8 @@ import java.net.SocketTimeoutException
 @Component
 class PricingClientHystrixDecorator(
     private val pricingClient: PricingClient,
-    private val properties: AggregatorProperties
+    private val properties: AggregatorProperties,
+    private val downstreamErrorResponseExtractor: DownstreamErrorResponseExtractor
 ) {
 
     @HystrixCommand(
@@ -35,11 +36,19 @@ class PricingClientHystrixDecorator(
         request: ProductDetailsRequest,
         cause: Throwable
     ): ResponseSection<PriceInfo> {
+        val downstreamResponse = downstreamErrorResponseExtractor.extract(
+            cause,
+            PriceInfo::class.java
+        )
+        if (downstreamResponse != null) {
+            logger.warn("Pricing request failed; reusing downstream HTTP error response", cause)
+            return downstreamResponse
+        }
+
         val failure = describeFailure(cause)
         logger.warn("Pricing request failed; returning ${failure.responseCode} fallback", cause)
 
-        return ResponseSection<PriceInfo>(
-            null,
+        return LocalFallbackResponseSection<PriceInfo>(
             ResponseTechData(
                 request.techData?.requestId.orEmpty(),
                 "pricing",

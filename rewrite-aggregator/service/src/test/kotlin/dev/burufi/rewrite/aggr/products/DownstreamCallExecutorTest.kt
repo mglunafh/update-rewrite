@@ -4,6 +4,7 @@ import dev.burufi.rewrite.aggr.model.ProductInfo
 import dev.burufi.rewrite.aggr.model.ResponseCode
 import dev.burufi.rewrite.aggr.model.ResponseSection
 import dev.burufi.rewrite.aggr.model.ResponseTechData
+import dev.burufi.rewrite.aggr.products.client.LocalFallbackResponseSection
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertNull
@@ -86,6 +87,30 @@ class DownstreamCallExecutorTest {
     }
 
     @Test
+    fun `preserves provider elapsed time for HTTP error responses`() {
+        val section = ResponseSection<ProductInfo>(
+            null,
+            ResponseTechData(
+                REQUEST_ID,
+                "catalog",
+                "catalog-test",
+                11,
+                ResponseCode.HTTP_ERROR,
+                "Catalog service returned HTTP 500"
+            )
+        )
+
+        val result = DownstreamCallExecutor.execute<ProductInfo> {
+            Thread.sleep(5)
+            section
+        }.block()!!
+
+        assertSame(section, result)
+        assertEquals(11, result.techData.elapsedMs)
+        assertEquals(ResponseCode.HTTP_ERROR, result.techData.responseCode)
+    }
+
+    @Test
     fun `propagates unexpected call failures instead of creating a section`() {
         val mono = DownstreamCallExecutor.execute<ProductInfo> {
             throw IllegalStateException("unexpected failure")
@@ -116,8 +141,7 @@ class DownstreamCallExecutorTest {
         ResponseTechData(REQUEST_ID, "catalog", "catalog-test", 7)
     )
 
-    private fun fallbackSection() = ResponseSection<ProductInfo>(
-        null,
+    private fun fallbackSection() = LocalFallbackResponseSection<ProductInfo>(
         ResponseTechData(
             REQUEST_ID,
             "catalog",

@@ -34,7 +34,8 @@ class AvailabilityClientDecoratorTest :
     override fun createDecorator(client: AvailabilityClient) =
         AvailabilityClientHystrixDecorator(
             client,
-            AggregatorProperties(instanceId = "aggregator-test")
+            AggregatorProperties(instanceId = "aggregator-test"),
+            downstreamErrorResponseExtractor
         )
 
     override fun execute(
