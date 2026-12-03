@@ -200,7 +200,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
 
         val response = execute(
             hystrixDecorator(),
-            ProductDetailsRequest("product-100", null)
+            ProductDetailsRequest("product-100", null, null)
         )
 
         assertNull(response.data)
@@ -319,6 +319,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
 
     private fun request() = ProductDetailsRequest(
         "product-100",
+        null,
         RequestTechData(REQUEST_ID)
     )
 

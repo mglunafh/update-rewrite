@@ -97,11 +97,6 @@ class CatalogClientHystrixDecorator(
         }
     }
 
-    private data class Failure(
-        val responseCode: String,
-        val errorMessage: String
-    )
-
     private companion object {
         const val HYSTRIX_SHORT_CIRCUIT_MESSAGE = "Hystrix circuit short-circuited and is OPEN"
         val logger = LoggerFactory.getLogger(CatalogClientHystrixDecorator::class.java)
