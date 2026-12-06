@@ -1,0 +1,270 @@
+# Aggregator Service
+
+A Spring Boot WebMVC service that aggregates product resolution, catalog,
+pricing, and availability data. It uses synchronous OpenFeign clients decorated
+with Hystrix commands, Reactor `Mono` adapters for concurrent execution, and the
+shared Java models from the `model` submodule.
+
+## API
+
+### `POST /products/details`
+
+Accepts a product ID or product name. A nonblank product ID takes precedence
+when both are supplied.
+
+ID-based request:
+
+```json
+{
+  "productId": "product-100",
+  "techData": {
+    "requestId": "request-123"
+  }
+}
+```
+
+Name-based request:
+
+```json
+{
+  "productName": "Wireless keyboard",
+  "techData": {
+    "requestId": "request-123"
+  }
+}
+```
+
+`techData` and `techData.requestId` are optional. The service preserves a
+nonblank incoming request ID or generates a UUID. It creates a normalized
+request rather than mutating the supplied object.
+
+A request in which both `productId` and `productName` are missing or blank is
+rejected with HTTP 400.
+
+### Successful response
+
+Each provider section contains the original business `data` and `techData`. The
+top-level `techData` describes the aggregator's own execution.
+
+```json
+{
+  "resolution": {
+    "data": {
+      "productId": "product-100",
+      "name": "Wireless keyboard"
+    },
+    "techData": {
+      "requestId": "request-123",
+      "serviceName": "resolver",
+      "instanceId": "resolver",
+      "elapsedMs": 3,
+      "responseCode": "OK",
+      "errorMessage": null
+    }
+  },
+  "product": {
+    "data": {
+      "id": "product-100",
+      "name": "Wireless keyboard",
+      "description": "Compact wireless keyboard",
+      "category": "Accessories"
+    },
+    "techData": {
+      "requestId": "request-123",
+      "serviceName": "catalog",
+      "instanceId": "catalog",
+      "elapsedMs": 4,
+      "responseCode": "OK",
+      "errorMessage": null
+    }
+  },
+  "price": {
+    "data": {
+      "productId": "product-100",
+      "amount": 79.90,
+      "currency": "EUR"
+    },
+    "techData": {
+      "requestId": "request-123",
+      "serviceName": "pricing",
+      "instanceId": "pricing",
+      "elapsedMs": 3,
+      "responseCode": "OK",
+      "errorMessage": null
+    }
+  },
+  "availability": {
+    "data": {
+      "productId": "product-100",
+      "quantity": 12,
+      "inStock": true
+    },
+    "techData": {
+      "requestId": "request-123",
+      "serviceName": "availability",
+      "instanceId": "availability",
+      "elapsedMs": 2,
+      "responseCode": "OK",
+      "errorMessage": null
+    }
+  },
+  "techData": {
+    "requestId": "request-123",
+    "serviceName": "aggregator",
+    "instanceId": "local",
+    "elapsedMs": 12,
+    "responseCode": "OK",
+    "errorMessage": null
+  }
+}
+```
+
+Provider failures can produce a degraded HTTP 200 response. Consumers should
+inspect each section's `techData.responseCode` and `errorMessage` to determine
+which business data is unavailable.
+
+## Aggregation logic
+
+### Product ID supplied
+
+1. Normalize the request and its request ID.
+2. Create cold `Mono` adapters for the resolver, catalog, pricing, and
+   availability calls.
+3. Subscribe to all four calls together with `Mono.zip`.
+4. Run the blocking decorated calls on Reactor's elastic scheduler.
+5. Preserve all four returned sections and add the aggregator's top-level
+   technical metadata.
+
+The four calls are independent because the incoming product ID can be sent
+directly to catalog, pricing, and availability. Total elapsed time normally
+approximates the slowest call rather than the sum of all four calls.
+
+### Only product name supplied
+
+1. Call the resolver first.
+2. Require a successful resolver section containing a nonblank product ID.
+3. Create a new downstream request containing the resolved ID and the same
+   request ID.
+4. Call catalog, pricing, and availability concurrently with `Mono.zip`.
+5. Preserve the original resolution section together with the three subsequent
+   sections.
+
+If resolution fails, returns no product, or contains no usable product ID, the
+remaining providers are not called. Their response sections stay `null`; the
+service does not fabricate sections for calls that never happened. Total
+elapsed time for a successful name-based request normally approximates the
+resolution time plus the slowest of the three subsequent calls.
+
+The service calls `.block()` once at the servlet boundary. It does not use
+WebClient, coroutines, or WebFlux.
+
+## Errors and fallbacks
+
+Each Feign client has a separate Hystrix decorator, command key, and thread
+pool. Feign-level Hystrix is disabled to avoid nested circuit breakers.
+
+For downstream HTTP 4xx/5xx responses, the service attempts to decode the
+structured `ResponseSection` body with the application-context `ObjectMapper`.
+A valid downstream error section is reused unchanged, including its original
+`techData` and `elapsedMs`. The failed Feign call still passes through Hystrix
+as a failure for circuit-breaker accounting.
+
+A local fallback is created when no usable structured error body is available,
+or when another failure occurs. Local fallbacks:
+
+- contain `data: null`;
+- preserve the request ID;
+- use the logical provider name as `serviceName`;
+- identify the aggregator instance executing the fallback;
+- include a safe error message and total call-plus-fallback elapsed time.
+
+Supported response codes are:
+
+| Code | Meaning |
+| --- | --- |
+| `OK` | Successful provider or aggregator execution. |
+| `TIMEOUT` | Feign or Hystrix execution timeout. |
+| `CIRCUIT_OPEN` | Hystrix short-circuited the call. |
+| `CONNECTION_ERROR` | The downstream connection failed. |
+| `HTTP_ERROR` | A downstream HTTP error or invalid API request. |
+| `UNKNOWN` | An unexpected decoding, provider, or aggregator failure. |
+
+Invalid requests and unexpected aggregator failures use the same response shape
+as a regular response, with all provider sections set to `null` and only the
+top-level `techData` populated:
+
+```json
+{
+  "resolution": null,
+  "product": null,
+  "price": null,
+  "availability": null,
+  "techData": {
+    "requestId": "generated-request-id",
+    "serviceName": "aggregator",
+    "instanceId": "local",
+    "elapsedMs": 0,
+    "responseCode": "HTTP_ERROR",
+    "errorMessage": "Either productId or productName must be provided"
+  }
+}
+```
+
+Invalid or malformed requests return HTTP 400 with `HTTP_ERROR`. Unexpected
+aggregation failures return HTTP 500 with `UNKNOWN` and the safe message
+`Product details aggregation failed`.
+
+## Configuration
+
+Provider base URLs are independent, so the service can call one combined
+downstream application or four separately deployed providers.
+
+| Environment variable | Default | Purpose |
+| --- | --- | --- |
+| `INSTANCE_ID` | `local` | Aggregator `techData.instanceId`. |
+| `RESOLVER_URL` | `http://localhost:8081` | Product resolver base URL. |
+| `CATALOG_URL` | `http://localhost:8081` | Catalog provider base URL. |
+| `PRICING_URL` | `http://localhost:8081` | Pricing provider base URL. |
+| `AVAILABILITY_URL` | `http://localhost:8081` | Availability provider base URL. |
+
+The corresponding YAML properties are:
+
+```yaml
+aggregator:
+  instance-id: ${INSTANCE_ID:local}
+
+downstream:
+  resolver-url: ${RESOLVER_URL:http://localhost:8081}
+  catalog-url: ${CATALOG_URL:http://localhost:8081}
+  pricing-url: ${PRICING_URL:http://localhost:8081}
+  availability-url: ${AVAILABILITY_URL:http://localhost:8081}
+```
+
+Default HTTP and Hystrix settings:
+
+| Setting | Value |
+| --- | --- |
+| Feign connect timeout | 1000 ms |
+| Feign read timeout | 2000 ms |
+| Hystrix execution timeout | 3000 ms |
+| Feign-level Hystrix | Disabled |
+| Resolver command / thread-pool key | `resolverDetails` / `resolver` |
+| Catalog command / thread-pool key | `catalogDetails` / `catalog` |
+| Pricing command / thread-pool key | `pricingDetails` / `pricing` |
+| Availability command / thread-pool key | `availabilityDetails` / `availability` |
+| Core size of each provider thread pool | 10 |
+
+The longer Hystrix timeout allows Feign's read timeout to fire first during
+normal operation.
+
+## Tests
+
+The baseline build requires JDK 11. From `rewrite-aggregator`, run:
+
+```bash
+./gradlew :service:test
+```
+
+The test suite includes focused executor/decorator tests, request-validation
+tests, and random-port Spring Boot integration tests using `TestRestTemplate`
+and WireMock.
