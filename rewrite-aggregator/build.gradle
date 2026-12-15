@@ -3,7 +3,7 @@ plugins {
 }
 
 group = 'dev.burufi.rewrite'
-version = '1.0-BASE'
+version = '1.0-CRTN'
 
 subprojects {
     group = rootProject.group
@@ -15,5 +15,5 @@ subprojects {
 }
 
 wrapper {
-    distributionUrl = 'https://services.gradle.org/distributions/gradle-6.0.1-bin.zip'
+    distributionUrl = 'https://services.gradle.org/distributions/gradle-6.9.4-bin.zip'
 }
