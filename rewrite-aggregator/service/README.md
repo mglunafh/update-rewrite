@@ -257,6 +257,18 @@ Default HTTP and Hystrix settings:
 The longer Hystrix timeout allows Feign's read timeout to fire first during
 normal operation.
 
+## Docker image
+
+With JDK 11 configured and a Docker daemon running, build the Palantir Docker
+image from `rewrite-aggregator`:
+
+```bash
+./gradlew :service:docker
+```
+
+The task builds the executable JAR and tags the image as
+`rewrite-aggregator:1.0-BASE`.
+
 ## Tests
 
 The baseline build requires JDK 11. From `rewrite-aggregator`, run:

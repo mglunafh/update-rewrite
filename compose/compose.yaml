@@ -1,0 +1,48 @@
+name: aggregator-rewrite
+services:
+  aggregator:
+    image: rewrite-aggregator:${IMAGE_VERSION:-1.0-BASE}
+    cpus: 1.0
+    mem_limit: 768m
+    environment:
+      INSTANCE_ID: ${AGGREGATOR_INSTANCE_ID:-aggregator-base}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70.0"
+      RESOLVER_URL: http://downstream:8080
+      CATALOG_URL: http://downstream:8080
+      PRICING_URL: http://downstream:8080
+      AVAILABILITY_URL: http://downstream:8080
+    ports:
+      - "${AGGREGATOR_PORT:-8080}:8080"
+    depends_on:
+      downstream:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s
+
+  downstream:
+    image: rewrite-downstream-service:${IMAGE_VERSION:-1.0-BASE}
+    cpus: 1.0
+    mem_limit: 384m
+    environment:
+      INSTANCE_ID: ${DOWNSTREAM_INSTANCE_ID:-downstream-base}
+      JAVA_TOOL_OPTIONS: "-XX:MaxRAMPercentage=70.0"
+      RESOLVER_DELAY_MS: ${RESOLVER_DELAY_MS:-0}
+      RESOLVER_FAILURE_STATUS: ${RESOLVER_FAILURE_STATUS:-}
+      CATALOG_DELAY_MS: ${CATALOG_DELAY_MS:-0}
+      CATALOG_FAILURE_STATUS: ${CATALOG_FAILURE_STATUS:-}
+      PRICING_DELAY_MS: ${PRICING_DELAY_MS:-0}
+      PRICING_FAILURE_STATUS: ${PRICING_FAILURE_STATUS:-}
+      AVAILABILITY_DELAY_MS: ${AVAILABILITY_DELAY_MS:-0}
+      AVAILABILITY_FAILURE_STATUS: ${AVAILABILITY_FAILURE_STATUS:-}
+    ports:
+      - "${DOWNSTREAM_PORT:-8081}:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "http://localhost:8080/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 30s

@@ -79,3 +79,15 @@ include an `errorMessage` where appropriate.
 Supported provider profiles are `resolver`, `catalog`, `pricing`, and `availability`.
 Profiles change the default instance ID; all endpoints remain enabled.
 An explicit `INSTANCE_ID` overrides the profile default.
+
+## Docker image
+
+With JDK 11 configured and a Docker daemon running, build the Palantir Docker
+image from `rewrite-aggregator`:
+
+```bash
+./gradlew :downstream-service:docker
+```
+
+The task builds the executable JAR and tags the image as
+`rewrite-downstream-service:1.0-BASE`.
