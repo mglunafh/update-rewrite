@@ -1,23 +1,19 @@
 package dev.burufi.rewrite.aggr.products.client
 
-import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import dev.burufi.rewrite.aggr.model.PriceInfo
 import dev.burufi.rewrite.aggr.model.ProductDetailsRequest
 import dev.burufi.rewrite.aggr.model.ResponseSection
+import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import org.junit.jupiter.api.Assertions.assertEquals
 import java.math.BigDecimal
 
 /**
- * Tests [PricingClient] and [PricingClientHystrixDecorator] against WireMock.
- *
- * The shared base manually creates the Feign client and AspectJ decorator proxy;
- * no full-blown Spring Boot test or application context is started.
+ * Tests [PricingClient] and [PricingClientResilienceDecorator] against WireMock.
  */
 class PricingClientDecoratorTest :
-    AbstractClientDecoratorTest<PricingClient, PricingClientHystrixDecorator, PriceInfo>() {
+    AbstractClientDecoratorTest<PricingClient, PricingClientResilienceDecorator, PriceInfo>() {
 
     override val clientClass = PricingClient::class.java
-    override val decoratorClass = PricingClientHystrixDecorator::class.java
     override val endpointPath = "/pricing/details"
     override val providerName = "pricing"
     override val providerDisplayName = "Pricing"
@@ -32,16 +28,17 @@ class PricingClientDecoratorTest :
         """.trimIndent()
 
     override fun createDecorator(client: PricingClient) =
-        PricingClientHystrixDecorator(
+        PricingClientResilienceDecorator(
             client,
             AggregatorProperties(instanceId = "aggregator-test"),
-            downstreamErrorResponseExtractor
+            downstreamErrorResponseExtractor,
+            resilienceRegistries
         )
 
     override fun execute(
-        decorator: PricingClientHystrixDecorator,
+        decorator: PricingClientResilienceDecorator,
         request: ProductDetailsRequest
-    ): ResponseSection<PriceInfo> = decorator.getDetails(request)
+    ): ResponseSection<PriceInfo> = decorator.getDetails(request).block()!!
 
     override fun assertBusinessData(data: PriceInfo) {
         assertEquals("product-100", data.productId)

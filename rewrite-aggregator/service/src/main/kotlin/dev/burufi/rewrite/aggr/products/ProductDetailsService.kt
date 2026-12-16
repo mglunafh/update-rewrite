@@ -10,10 +10,10 @@ import dev.burufi.rewrite.aggr.model.RequestTechData
 import dev.burufi.rewrite.aggr.model.ResponseCode
 import dev.burufi.rewrite.aggr.model.ResponseSection
 import dev.burufi.rewrite.aggr.model.ResponseTechData
-import dev.burufi.rewrite.aggr.products.client.AvailabilityClientHystrixDecorator
-import dev.burufi.rewrite.aggr.products.client.CatalogClientHystrixDecorator
-import dev.burufi.rewrite.aggr.products.client.PricingClientHystrixDecorator
-import dev.burufi.rewrite.aggr.products.client.ProductResolverClientHystrixDecorator
+import dev.burufi.rewrite.aggr.products.client.AvailabilityClientResilienceDecorator
+import dev.burufi.rewrite.aggr.products.client.CatalogClientResilienceDecorator
+import dev.burufi.rewrite.aggr.products.client.PricingClientResilienceDecorator
+import dev.burufi.rewrite.aggr.products.client.ProductResolverClientResilienceDecorator
 import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import org.springframework.stereotype.Service
 import reactor.core.publisher.Mono
@@ -22,10 +22,10 @@ import java.util.concurrent.TimeUnit
 
 @Service
 class ProductDetailsService(
-    private val productResolverClient: ProductResolverClientHystrixDecorator,
-    private val catalogClient: CatalogClientHystrixDecorator,
-    private val pricingClient: PricingClientHystrixDecorator,
-    private val availabilityClient: AvailabilityClientHystrixDecorator,
+    private val productResolverClient: ProductResolverClientResilienceDecorator,
+    private val catalogClient: CatalogClientResilienceDecorator,
+    private val pricingClient: PricingClientResilienceDecorator,
+    private val availabilityClient: AvailabilityClientResilienceDecorator,
     private val properties: AggregatorProperties
 ) {
 
@@ -97,18 +97,18 @@ class ProductDetailsService(
         }
 
     private fun resolve(request: ProductDetailsRequest): Mono<ResponseSection<ProductReference>> =
-        DownstreamCallExecutor.execute { productResolverClient.getDetails(request) }
+        productResolverClient.getDetails(request)
 
     private fun getCatalogDetails(request: ProductDetailsRequest): Mono<ResponseSection<ProductInfo>> =
-        DownstreamCallExecutor.execute { catalogClient.getDetails(request) }
+        catalogClient.getDetails(request)
 
     private fun getPricingDetails(request: ProductDetailsRequest): Mono<ResponseSection<PriceInfo>> =
-        DownstreamCallExecutor.execute { pricingClient.getDetails(request) }
+        pricingClient.getDetails(request)
 
     private fun getAvailabilityDetails(
         request: ProductDetailsRequest
     ): Mono<ResponseSection<AvailabilityInfo>> =
-        DownstreamCallExecutor.execute { availabilityClient.getDetails(request) }
+        availabilityClient.getDetails(request)
 
     private fun normalizeRequest(request: ProductDetailsRequest): ProductDetailsRequest {
         val productId = request.productId?.takeUnless { it.isBlank() }

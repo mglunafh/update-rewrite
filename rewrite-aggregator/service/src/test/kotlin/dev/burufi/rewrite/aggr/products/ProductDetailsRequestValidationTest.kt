@@ -1,9 +1,9 @@
 package dev.burufi.rewrite.aggr.products
 
-import dev.burufi.rewrite.aggr.products.client.AvailabilityClientHystrixDecorator
-import dev.burufi.rewrite.aggr.products.client.CatalogClientHystrixDecorator
-import dev.burufi.rewrite.aggr.products.client.PricingClientHystrixDecorator
-import dev.burufi.rewrite.aggr.products.client.ProductResolverClientHystrixDecorator
+import dev.burufi.rewrite.aggr.products.client.AvailabilityClientResilienceDecorator
+import dev.burufi.rewrite.aggr.products.client.CatalogClientResilienceDecorator
+import dev.burufi.rewrite.aggr.products.client.PricingClientResilienceDecorator
+import dev.burufi.rewrite.aggr.products.client.ProductResolverClientResilienceDecorator
 import dev.burufi.rewrite.aggr.products.config.AggregatorConfig
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
@@ -26,16 +26,16 @@ class ProductDetailsRequestValidationTest {
     private lateinit var mockMvc: MockMvc
 
     @MockBean
-    private lateinit var productResolverClient: ProductResolverClientHystrixDecorator
+    private lateinit var productResolverClient: ProductResolverClientResilienceDecorator
 
     @MockBean
-    private lateinit var catalogClient: CatalogClientHystrixDecorator
+    private lateinit var catalogClient: CatalogClientResilienceDecorator
 
     @MockBean
-    private lateinit var pricingClient: PricingClientHystrixDecorator
+    private lateinit var pricingClient: PricingClientResilienceDecorator
 
     @MockBean
-    private lateinit var availabilityClient: AvailabilityClientHystrixDecorator
+    private lateinit var availabilityClient: AvailabilityClientResilienceDecorator
 
     @AfterEach
     fun verifyNoDownstreamCalls() {

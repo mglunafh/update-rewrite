@@ -7,16 +7,12 @@ import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import org.junit.jupiter.api.Assertions.assertEquals
 
 /**
- * Tests [ProductResolverClient] and [ProductResolverClientHystrixDecorator] against WireMock.
- *
- * The shared base manually creates the Feign client and AspectJ decorator proxy;
- * no full-blown Spring Boot test or application context is started.
+ * Tests [ProductResolverClient] and [ProductResolverClientResilienceDecorator] against WireMock.
  */
 class ProductResolverClientDecoratorTest :
-    AbstractClientDecoratorTest<ProductResolverClient, ProductResolverClientHystrixDecorator, ProductReference>() {
+    AbstractClientDecoratorTest<ProductResolverClient, ProductResolverClientResilienceDecorator, ProductReference>() {
 
     override val clientClass = ProductResolverClient::class.java
-    override val decoratorClass = ProductResolverClientHystrixDecorator::class.java
     override val endpointPath = "/resolver/details"
     override val providerName = "resolver"
     override val providerDisplayName = "Resolver"
@@ -30,16 +26,17 @@ class ProductResolverClientDecoratorTest :
         """.trimIndent()
 
     override fun createDecorator(client: ProductResolverClient) =
-        ProductResolverClientHystrixDecorator(
+        ProductResolverClientResilienceDecorator(
             client,
             AggregatorProperties(instanceId = "aggregator-test"),
-            downstreamErrorResponseExtractor
+            downstreamErrorResponseExtractor,
+            resilienceRegistries
         )
 
     override fun execute(
-        decorator: ProductResolverClientHystrixDecorator,
+        decorator: ProductResolverClientResilienceDecorator,
         request: ProductDetailsRequest
-    ): ResponseSection<ProductReference> = decorator.getDetails(request)
+    ): ResponseSection<ProductReference> = decorator.getDetails(request).block()!!
 
     override fun assertBusinessData(data: ProductReference) {
         assertEquals("product-100", data.productId)

@@ -11,20 +11,23 @@ import com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor
 import com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration.options
 import com.github.tomakehurst.wiremock.http.Fault
-import com.netflix.config.ConfigurationManager
-import com.netflix.hystrix.Hystrix
-import com.netflix.hystrix.HystrixCircuitBreaker
-import com.netflix.hystrix.HystrixCommandKey
-import com.netflix.hystrix.contrib.javanica.aop.aspectj.HystrixCommandAspect
 import dev.burufi.rewrite.aggr.model.ProductDetailsRequest
 import dev.burufi.rewrite.aggr.model.RequestTechData
 import dev.burufi.rewrite.aggr.model.ResponseCode
 import dev.burufi.rewrite.aggr.model.ResponseSection
+import dev.burufi.rewrite.aggr.products.config.ResilienceRegistries
 import feign.Feign
 import feign.Request
 import feign.Retryer
 import feign.jackson.JacksonDecoder
 import feign.jackson.JacksonEncoder
+import io.github.resilience4j.bulkhead.BulkheadConfig
+import io.github.resilience4j.bulkhead.BulkheadRegistry
+import io.github.resilience4j.circuitbreaker.CircuitBreaker
+import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
+import io.github.resilience4j.timelimiter.TimeLimiterConfig
+import io.github.resilience4j.timelimiter.TimeLimiterRegistry
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -33,22 +36,22 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import org.springframework.aop.aspectj.annotation.AspectJProxyFactory
 import org.springframework.cloud.openfeign.support.SpringMvcContract
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import java.time.Duration
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * Shared Feign and Hystrix decorator tests against a WireMock server.
+ * Shared Feign and Resilience4j decorator tests against a WireMock server.
  *
- * The test manually creates each Feign client and creates its decorator proxy with
- * [AspectJProxyFactory] and [HystrixCommandAspect]. It does not start a full-blown
- * Spring Boot test or application context.
+ * The test manually creates each Feign client and decorator with fresh registries.
+ * It does not start a full-blown Spring Boot test or application context.
  *
  * @param C The Feign client interface type.
- * @param D The Hystrix decorator type that calls the Feign client.
+ * @param D The resilience decorator type that calls the Feign client.
  * @param T The business data type contained in the client's [ResponseSection].
  */
 abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
@@ -56,7 +59,6 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     protected val downstreamErrorResponseExtractor = DownstreamErrorResponseExtractor(ObjectMapper())
 
     protected abstract val clientClass: Class<C>
-    protected abstract val decoratorClass: Class<D>
     protected abstract val endpointPath: String
     protected abstract val providerName: String
     protected abstract val providerDisplayName: String
@@ -67,12 +69,13 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     protected abstract fun execute(decorator: D, request: ProductDetailsRequest): ResponseSection<T>
     protected abstract fun assertBusinessData(data: T)
 
+    protected lateinit var resilienceRegistries: ResilienceRegistries
+
     private lateinit var wireMock: WireMockServer
 
     @BeforeEach
     fun startWireMock() {
-        clearHystrixProperties()
-        Hystrix.reset()
+        resilienceRegistries = ResilienceRegistries.createDefault()
         wireMock = WireMockServer(options().dynamicPort())
         wireMock.start()
     }
@@ -80,15 +83,13 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     @AfterEach
     fun cleanUp() {
         wireMock.stop()
-        Hystrix.reset()
-        clearHystrixProperties()
     }
 
     @Test
     fun `returns the provider section when the request succeeds`() {
         stubResponse(successResponse())
 
-        val response = execute(hystrixDecorator(), request())
+        val response = execute(resilienceDecorator(), request())
 
         assertProviderSuccess(response)
         verifyRequestId()
@@ -99,7 +100,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     fun `returns HTTP_ERROR fallback when the provider returns an error`(status: Int) {
         stubResponse(aResponse().withStatus(status))
 
-        val response = execute(hystrixDecorator(), request())
+        val response = execute(resilienceDecorator(), request())
 
         assertFallback(
             response,
@@ -119,7 +120,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
                 .withBody(structuredErrorBody(status))
         )
 
-        val response = execute(hystrixDecorator(), request())
+        val response = execute(resilienceDecorator(), request())
 
         assertNull(response.data)
         assertEquals(REQUEST_ID, response.techData.requestId)
@@ -143,7 +144,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
                 .withBody("{not-json")
         )
 
-        val response = execute(hystrixDecorator(), request())
+        val response = execute(resilienceDecorator(), request())
 
         assertFallback(
             response,
@@ -162,7 +163,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
                 .withBody("""{"data":null}""")
         )
 
-        val response = execute(hystrixDecorator(), request())
+        val response = execute(resilienceDecorator(), request())
 
         assertFallback(
             response,
@@ -173,22 +174,22 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     }
 
     @Test
-    fun `returns TIMEOUT fallback when Hystrix times out before Feign`() {
-        setHystrixProperty(HYSTRIX_TIMEOUT, 150)
+    fun `returns TIMEOUT fallback when time limiter times out before Feign`() {
+        configureTimeLimiter(timeoutMs = 150)
         stubResponse(successResponse(delayMs = 1_000))
 
-        val response = execute(hystrixDecorator(readTimeoutMs = 2_000), request())
+        val response = execute(resilienceDecorator(readTimeoutMs = 2_000), request())
 
         assertFallback(response, ResponseCode.TIMEOUT, "$providerDisplayName request timed out")
         verifyRequestId()
     }
 
     @Test
-    fun `returns TIMEOUT fallback when Feign read times out before Hystrix`() {
-        setHystrixProperty(HYSTRIX_TIMEOUT, 2_000)
+    fun `returns TIMEOUT fallback when Feign read times out before time limiter`() {
+        configureTimeLimiter(timeoutMs = 2_000)
         stubResponse(successResponse(delayMs = 1_000))
 
-        val response = execute(hystrixDecorator(readTimeoutMs = 100), request())
+        val response = execute(resilienceDecorator(readTimeoutMs = 100), request())
 
         assertFallback(response, ResponseCode.TIMEOUT, "$providerDisplayName request timed out")
         verifyRequestId()
@@ -198,7 +199,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     fun `returns CONNECTION_ERROR fallback when the connection fails`() {
         stubResponse(aResponse().withFault(Fault.EMPTY_RESPONSE))
 
-        val response = execute(hystrixDecorator(), request())
+        val response = execute(resilienceDecorator(), request())
 
         assertFallback(
             response,
@@ -211,7 +212,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     fun `returns CIRCUIT_OPEN fallback without calling the provider when the circuit is open`() {
         configureCircuitBreaker(requestVolumeThreshold = 2, sleepWindowMs = 5_000)
         stubResponse(aResponse().withStatus(HttpStatus.SERVICE_UNAVAILABLE.value()))
-        val decorator = hystrixDecorator()
+        val decorator = resilienceDecorator()
 
         val first = execute(decorator, request())
         val second = execute(decorator, request())
@@ -228,7 +229,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     fun `allows a request after the circuit sleep window and closes the circuit on success`() {
         configureCircuitBreaker(requestVolumeThreshold = 1, sleepWindowMs = 150)
         stubResponse(aResponse().withStatus(HttpStatus.SERVICE_UNAVAILABLE.value()))
-        val decorator = hystrixDecorator()
+        val decorator = resilienceDecorator()
 
         val failure = execute(decorator, request())
         assertFallback(failure, ResponseCode.HTTP_ERROR, "$providerDisplayName service returned HTTP 503")
@@ -242,7 +243,61 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
         val recovered = execute(decorator, request())
 
         assertProviderSuccess(recovered)
+        assertEquals(CircuitBreaker.State.CLOSED, circuitBreaker().state)
         verifyRequestId(expectedRequests = 2)
+    }
+
+    @Test
+    fun `records structured downstream errors as circuit failures before reusing the response`() {
+        configureCircuitBreaker(requestVolumeThreshold = 1, sleepWindowMs = 5_000)
+        stubResponse(
+            aResponse()
+                .withStatus(HttpStatus.INTERNAL_SERVER_ERROR.value())
+                .withHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                .withBody(structuredErrorBody(HttpStatus.INTERNAL_SERVER_ERROR.value()))
+        )
+
+        val response = execute(resilienceDecorator(), request())
+
+        assertNull(response.data)
+        assertEquals(23, response.techData.elapsedMs)
+        assertEquals(ResponseCode.HTTP_ERROR, response.techData.responseCode)
+        awaitCircuitOpen()
+        verifyRequestId()
+    }
+
+    @Test
+    fun `records time limiter timeouts as circuit failures before fallback`() {
+        configureCircuitBreaker(requestVolumeThreshold = 1, sleepWindowMs = 5_000)
+        configureTimeLimiter(timeoutMs = 150)
+        stubResponse(successResponse(delayMs = 1_000))
+
+        val response = execute(resilienceDecorator(readTimeoutMs = 2_000), request())
+
+        assertFallback(response, ResponseCode.TIMEOUT, "$providerDisplayName request timed out")
+        awaitCircuitOpen()
+        verifyRequestId()
+    }
+
+    @Test
+    fun `returns UNKNOWN fallback and releases the semaphore after bulkhead rejection`() {
+        configureBulkhead(maxConcurrentCalls = 1)
+        stubResponse(successResponse(delayMs = 250))
+        val decorator = resilienceDecorator()
+        val first = CompletableFuture.supplyAsync { execute(decorator, request()) }
+
+        try {
+            awaitProviderRequests(expectedRequests = 1)
+
+            val rejected = execute(decorator, request())
+
+            assertFallback(rejected, ResponseCode.UNKNOWN, "$providerDisplayName request failed")
+            assertProviderSuccess(first.get(2, TimeUnit.SECONDS))
+            assertProviderSuccess(execute(decorator, request()))
+            verifyRequestId(expectedRequests = 2)
+        } finally {
+            first.cancel(true)
+        }
     }
 
     @Test
@@ -254,7 +309,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
                 .withBody("{not-json")
         )
 
-        val response = execute(hystrixDecorator(), request())
+        val response = execute(resilienceDecorator(), request())
 
         assertFallback(response, ResponseCode.UNKNOWN, "$providerDisplayName request failed")
         verifyRequestId()
@@ -265,7 +320,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
         stubResponse(aResponse().withStatus(HttpStatus.SERVICE_UNAVAILABLE.value()))
 
         val response = execute(
-            hystrixDecorator(),
+            resilienceDecorator(),
             ProductDetailsRequest("product-100", null, null)
         )
 
@@ -274,7 +329,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
         assertEquals(ResponseCode.HTTP_ERROR, response.techData.responseCode)
     }
 
-    private fun hystrixDecorator(readTimeoutMs: Long = 2_000): D {
+    private fun resilienceDecorator(readTimeoutMs: Long = 2_000): D {
         val client = Feign.builder()
             .contract(SpringMvcContract())
             .encoder(JacksonEncoder())
@@ -290,41 +345,67 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
             )
             .retryer(Retryer.NEVER_RETRY)
             .target(clientClass, wireMock.baseUrl())
-        val proxyFactory = AspectJProxyFactory(createDecorator(client))
-        proxyFactory.addAspect(HystrixCommandAspect())
-        return decoratorClass.cast(proxyFactory.getProxy())
+        return createDecorator(client)
     }
+
+    private fun configureTimeLimiter(timeoutMs: Long) {
+        val config = TimeLimiterConfig.custom()
+            .timeoutDuration(Duration.ofMillis(timeoutMs))
+            .cancelRunningFuture(true)
+            .build()
+        resilienceRegistries = resilienceRegistries.copy(
+            timeLimiters = TimeLimiterRegistry.of(config)
+        )
+    }
+
+    private fun configureCircuitBreaker(requestVolumeThreshold: Int, sleepWindowMs: Long) {
+        val config = CircuitBreakerConfig.custom()
+            .slidingWindowType(CircuitBreakerConfig.SlidingWindowType.TIME_BASED)
+            .slidingWindowSize(10)
+            .minimumNumberOfCalls(requestVolumeThreshold)
+            .failureRateThreshold(50f)
+            .waitDurationInOpenState(Duration.ofMillis(sleepWindowMs))
+            .permittedNumberOfCallsInHalfOpenState(1)
+            .build()
+        resilienceRegistries = resilienceRegistries.copy(
+            circuitBreakers = CircuitBreakerRegistry.of(config)
+        )
+    }
+
+    private fun configureBulkhead(maxConcurrentCalls: Int) {
+        val config = BulkheadConfig.custom()
+            .maxConcurrentCalls(maxConcurrentCalls)
+            .maxWaitDuration(Duration.ZERO)
+            .build()
+        resilienceRegistries = resilienceRegistries.copy(
+            bulkheads = BulkheadRegistry.of(config)
+        )
+    }
+
+    private fun circuitBreaker(): CircuitBreaker =
+        resilienceRegistries.circuitBreakers.circuitBreaker(commandKey)
 
     private fun awaitCircuitOpen() {
-        val circuitBreaker = HystrixCircuitBreaker.Factory.getInstance(
-            HystrixCommandKey.Factory.asKey(commandKey)
-        )
+        val circuitBreaker = circuitBreaker()
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
-        while (!circuitBreaker.isOpen && System.nanoTime() < deadline) {
+        while (circuitBreaker.state != CircuitBreaker.State.OPEN && System.nanoTime() < deadline) {
             Thread.sleep(10)
         }
-        assertTrue(circuitBreaker.isOpen, "$providerDisplayName circuit did not open")
-    }
-
-    private fun configureCircuitBreaker(requestVolumeThreshold: Int, sleepWindowMs: Int) {
-        setHystrixProperty(CIRCUIT_REQUEST_VOLUME, requestVolumeThreshold)
-        setHystrixProperty(CIRCUIT_ERROR_PERCENTAGE, 50)
-        setHystrixProperty(CIRCUIT_SLEEP_WINDOW, sleepWindowMs)
-        setHystrixProperty(METRICS_ROLLING_WINDOW, 10_000)
-        setHystrixProperty(METRICS_HEALTH_INTERVAL, 10)
-    }
-
-    private fun setHystrixProperty(suffix: String, value: Int) {
-        ConfigurationManager.getConfigInstance()
-            .setProperty("hystrix.command.$commandKey.$suffix", value)
-    }
-
-    private fun clearHystrixProperties() {
-        val configuration = ConfigurationManager.getConfigInstance()
-        HYSTRIX_PROPERTY_SUFFIXES.forEach { suffix ->
-            configuration.clearProperty("hystrix.command.$commandKey.$suffix")
+        assertTrue(circuitBreaker.state == CircuitBreaker.State.OPEN) {
+            "$providerDisplayName circuit did not open"
         }
     }
+
+    private fun awaitProviderRequests(expectedRequests: Int) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (requestCount() < expectedRequests && System.nanoTime() < deadline) {
+            Thread.sleep(10)
+        }
+        assertEquals(expectedRequests, requestCount())
+    }
+
+    private fun requestCount(): Int =
+        wireMock.findAll(postRequestedFor(urlEqualTo(endpointPath))).size
 
     private fun stubResponse(response: ResponseDefinitionBuilder) {
         wireMock.stubFor(post(urlEqualTo(endpointPath)).willReturn(response))
@@ -407,20 +488,5 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     private companion object {
         const val REQUEST_ID = "request-123"
         const val AGGREGATOR_INSTANCE_ID = "aggregator-test"
-        const val HYSTRIX_TIMEOUT = "execution.isolation.thread.timeoutInMilliseconds"
-        const val CIRCUIT_REQUEST_VOLUME = "circuitBreaker.requestVolumeThreshold"
-        const val CIRCUIT_ERROR_PERCENTAGE = "circuitBreaker.errorThresholdPercentage"
-        const val CIRCUIT_SLEEP_WINDOW = "circuitBreaker.sleepWindowInMilliseconds"
-        const val METRICS_ROLLING_WINDOW = "metrics.rollingStats.timeInMilliseconds"
-        const val METRICS_HEALTH_INTERVAL = "metrics.healthSnapshot.intervalInMilliseconds"
-
-        val HYSTRIX_PROPERTY_SUFFIXES = listOf(
-            HYSTRIX_TIMEOUT,
-            CIRCUIT_REQUEST_VOLUME,
-            CIRCUIT_ERROR_PERCENTAGE,
-            CIRCUIT_SLEEP_WINDOW,
-            METRICS_ROLLING_WINDOW,
-            METRICS_HEALTH_INTERVAL
-        )
     }
 }

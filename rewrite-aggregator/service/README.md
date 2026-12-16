@@ -2,8 +2,9 @@
 
 A Spring Boot WebMVC service that aggregates product resolution, catalog,
 pricing, and availability data. It uses synchronous OpenFeign clients decorated
-with Hystrix commands, Reactor `Mono` adapters for concurrent execution, and the
-shared Java models from the `model` submodule.
+with Resilience4j circuit breakers, time limiters, and semaphore bulkheads,
+Reactor `Mono` adapters for concurrent execution, and the shared Java models
+from the `model` submodule.
 
 ## API
 
@@ -160,14 +161,16 @@ WebClient, coroutines, or WebFlux.
 
 ## Errors and fallbacks
 
-Each Feign client has a separate Hystrix decorator, command key, and thread
-pool. Feign-level Hystrix is disabled to avoid nested circuit breakers.
+Each Feign client has separate Resilience4j circuit-breaker and time-limiter
+instances, named with the original command key, and a provider-specific
+semaphore bulkhead. Blocking Feign calls still run on Reactor's elastic
+scheduler.
 
 For downstream HTTP 4xx/5xx responses, the service attempts to decode the
 structured `ResponseSection` body with the application-context `ObjectMapper`.
 A valid downstream error section is reused unchanged, including its original
-`techData` and `elapsedMs`. The failed Feign call still passes through Hystrix
-as a failure for circuit-breaker accounting.
+`techData` and `elapsedMs`. The failed Feign call passes through the circuit
+breaker as a failure before the outer fallback decodes the response.
 
 A local fallback is created when no usable structured error body is available,
 or when another failure occurs. Local fallbacks:
@@ -183,8 +186,8 @@ Supported response codes are:
 | Code | Meaning |
 | --- | --- |
 | `OK` | Successful provider or aggregator execution. |
-| `TIMEOUT` | Feign or Hystrix execution timeout. |
-| `CIRCUIT_OPEN` | Hystrix short-circuited the call. |
+| `TIMEOUT` | Feign read timeout or Resilience4j TimeLimiter timeout. |
+| `CIRCUIT_OPEN` | The Resilience4j circuit breaker short-circuited the call. |
 | `CONNECTION_ERROR` | The downstream connection failed. |
 | `HTTP_ERROR` | A downstream HTTP error or invalid API request. |
 | `UNKNOWN` | An unexpected decoding, provider, or aggregator failure. |
@@ -240,38 +243,44 @@ downstream:
   availability-url: ${AVAILABILITY_URL:http://localhost:8081}
 ```
 
-Default HTTP and Hystrix settings:
+Default HTTP and Resilience4j settings:
 
 | Setting | Value |
 | --- | --- |
 | Feign connect timeout | 1000 ms |
 | Feign read timeout | 2000 ms |
-| Hystrix execution timeout | 3000 ms |
-| Feign-level Hystrix | Disabled |
-| Resolver command / thread-pool key | `resolverDetails` / `resolver` |
-| Catalog command / thread-pool key | `catalogDetails` / `catalog` |
-| Pricing command / thread-pool key | `pricingDetails` / `pricing` |
-| Availability command / thread-pool key | `availabilityDetails` / `availability` |
-| Core size of each provider thread pool | 10 |
+| TimeLimiter timeout | 3000 ms |
+| Circuit sliding window | 10 seconds, time-based |
+| Minimum calls before circuit failure-rate evaluation | 20 |
+| Circuit failure-rate threshold | 50% |
+| Circuit open wait duration | 5000 ms |
+| Permitted calls in half-open state | 1 |
+| Resolver circuit/time-limiter and bulkhead keys | `resolverDetails` / `resolver` |
+| Catalog circuit/time-limiter and bulkhead keys | `catalogDetails` / `catalog` |
+| Pricing circuit/time-limiter and bulkhead keys | `pricingDetails` / `pricing` |
+| Availability circuit/time-limiter and bulkhead keys | `availabilityDetails` / `availability` |
+| Maximum concurrent calls per provider bulkhead | 10 |
+| Bulkhead maximum wait duration | 0 ms |
 
-The longer Hystrix timeout allows Feign's read timeout to fire first during
-normal operation.
+The longer TimeLimiter timeout allows Feign's read timeout to fire first during
+normal operation. All four providers use Boot-managed Resilience4j 1.7.0.
 
-## Docker image
+## Container image
 
-With JDK 11 configured and a Docker daemon running, build the Palantir Docker
-image from `rewrite-aggregator`:
+With JDK 17 configured and a Docker daemon running, build the image from
+`rewrite-aggregator`:
 
 ```bash
-./gradlew :service:docker
+./gradlew :service:bootBuildImage
 ```
 
-The task builds the executable JAR and tags the image as
-`rewrite-aggregator:1.0-BASE`.
+The task builds the executable JAR and a Paketo image tagged as
+`rewrite-aggregator:1.2-CRTN`. When running the Compose stack, set
+`IMAGE_VERSION=1.1-CRTN` to select this image rather than the baseline tag.
 
 ## Tests
 
-The baseline build requires JDK 11. From `rewrite-aggregator`, run:
+This stage requires JDK 17. From `rewrite-aggregator`, run:
 
 ```bash
 ./gradlew :service:test

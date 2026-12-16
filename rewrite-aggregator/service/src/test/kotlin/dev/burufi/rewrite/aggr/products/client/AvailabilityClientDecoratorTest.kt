@@ -1,23 +1,19 @@
 package dev.burufi.rewrite.aggr.products.client
 
-import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import dev.burufi.rewrite.aggr.model.AvailabilityInfo
 import dev.burufi.rewrite.aggr.model.ProductDetailsRequest
 import dev.burufi.rewrite.aggr.model.ResponseSection
+import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 
 /**
- * Tests [AvailabilityClient] and [AvailabilityClientHystrixDecorator] against WireMock.
- *
- * The shared base manually creates the Feign client and AspectJ decorator proxy;
- * no full-blown Spring Boot test or application context is started.
+ * Tests [AvailabilityClient] and [AvailabilityClientResilienceDecorator] against WireMock.
  */
 class AvailabilityClientDecoratorTest :
-    AbstractClientDecoratorTest<AvailabilityClient, AvailabilityClientHystrixDecorator, AvailabilityInfo>() {
+    AbstractClientDecoratorTest<AvailabilityClient, AvailabilityClientResilienceDecorator, AvailabilityInfo>() {
 
     override val clientClass = AvailabilityClient::class.java
-    override val decoratorClass = AvailabilityClientHystrixDecorator::class.java
     override val endpointPath = "/availability/details"
     override val providerName = "availability"
     override val providerDisplayName = "Availability"
@@ -32,16 +28,17 @@ class AvailabilityClientDecoratorTest :
         """.trimIndent()
 
     override fun createDecorator(client: AvailabilityClient) =
-        AvailabilityClientHystrixDecorator(
+        AvailabilityClientResilienceDecorator(
             client,
             AggregatorProperties(instanceId = "aggregator-test"),
-            downstreamErrorResponseExtractor
+            downstreamErrorResponseExtractor,
+            resilienceRegistries
         )
 
     override fun execute(
-        decorator: AvailabilityClientHystrixDecorator,
+        decorator: AvailabilityClientResilienceDecorator,
         request: ProductDetailsRequest
-    ): ResponseSection<AvailabilityInfo> = decorator.getDetails(request)
+    ): ResponseSection<AvailabilityInfo> = decorator.getDetails(request).block()!!
 
     override fun assertBusinessData(data: AvailabilityInfo) {
         assertEquals("product-100", data.productId)

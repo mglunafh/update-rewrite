@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'dev.burufi.rewrite'
-version = '1.1-CRTN'
+version = '1.2-CRTN'
 
 repositories {
     mavenCentral()
@@ -30,5 +30,5 @@ subprojects {
 }
 
 wrapper {
-    distributionUrl = 'https://services.gradle.org/distributions/gradle-6.9.4-bin.zip'
+    distributionUrl = 'https://services.gradle.org/distributions/gradle-7.6.6-bin.zip'
 }

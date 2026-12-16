@@ -1,22 +1,18 @@
 package dev.burufi.rewrite.aggr.products.client
 
-import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import dev.burufi.rewrite.aggr.model.ProductDetailsRequest
 import dev.burufi.rewrite.aggr.model.ProductInfo
 import dev.burufi.rewrite.aggr.model.ResponseSection
+import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import org.junit.jupiter.api.Assertions.assertEquals
 
 /**
- * Tests [CatalogClient] and [CatalogClientHystrixDecorator] against WireMock.
- *
- * The shared base manually creates the Feign client and AspectJ decorator proxy;
- * no full-blown Spring Boot test or application context is started.
+ * Tests [CatalogClient] and [CatalogClientResilienceDecorator] against WireMock.
  */
 class CatalogClientDecoratorTest :
-    AbstractClientDecoratorTest<CatalogClient, CatalogClientHystrixDecorator, ProductInfo>() {
+    AbstractClientDecoratorTest<CatalogClient, CatalogClientResilienceDecorator, ProductInfo>() {
 
     override val clientClass = CatalogClient::class.java
-    override val decoratorClass = CatalogClientHystrixDecorator::class.java
     override val endpointPath = "/catalog/details"
     override val providerName = "catalog"
     override val providerDisplayName = "Catalog"
@@ -32,16 +28,17 @@ class CatalogClientDecoratorTest :
         """.trimIndent()
 
     override fun createDecorator(client: CatalogClient) =
-        CatalogClientHystrixDecorator(
+        CatalogClientResilienceDecorator(
             client,
             AggregatorProperties(instanceId = "aggregator-test"),
-            downstreamErrorResponseExtractor
+            downstreamErrorResponseExtractor,
+            resilienceRegistries
         )
 
     override fun execute(
-        decorator: CatalogClientHystrixDecorator,
+        decorator: CatalogClientResilienceDecorator,
         request: ProductDetailsRequest
-    ): ResponseSection<ProductInfo> = decorator.getDetails(request)
+    ): ResponseSection<ProductInfo> = decorator.getDetails(request).block()!!
 
     override fun assertBusinessData(data: ProductInfo) {
         assertEquals("product-100", data.id)
