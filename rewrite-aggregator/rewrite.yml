@@ -1,0 +1,7 @@
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: dev.burufi.rewrite.StageB1
+displayName: Stage B1 Spring Boot 2.7 migration
+description: Applies only the Spring Boot 2.7 compatibility recipes; architecture changes remain manual.
+recipeList:
+  - org.openrewrite.java.spring.boot2.UpgradeSpringBoot_2_7

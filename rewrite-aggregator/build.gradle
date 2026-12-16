@@ -1,9 +1,24 @@
 plugins {
     id 'base'
+    id 'org.openrewrite.rewrite'
 }
 
 group = 'dev.burufi.rewrite'
-version = '1.0-CRTN'
+version = '1.1-CRTN'
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    rewrite(platform('org.openrewrite.recipe:rewrite-recipe-bom:3.37.0'))
+    rewrite('org.openrewrite.recipe:rewrite-spring')
+}
+
+rewrite {
+    activeRecipe('dev.burufi.rewrite.StageB1')
+    failOnInvalidActiveRecipes = true
+}
 
 subprojects {
     group = rootProject.group
