@@ -5,6 +5,7 @@ import dev.burufi.rewrite.aggr.model.ProductDetailsResponse
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RestController
+import reactor.core.publisher.Mono
 
 @RestController
 class ProductDetailsController(
@@ -12,6 +13,6 @@ class ProductDetailsController(
 ) {
 
     @PostMapping("/products/details")
-    fun getDetails(@RequestBody request: ProductDetailsRequest): ProductDetailsResponse =
+    fun getDetails(@RequestBody request: ProductDetailsRequest): Mono<ProductDetailsResponse> =
         productDetailsService.getDetails(request)
 }

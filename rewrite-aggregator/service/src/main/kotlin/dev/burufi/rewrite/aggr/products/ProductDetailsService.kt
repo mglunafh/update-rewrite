@@ -29,18 +29,16 @@ class ProductDetailsService(
     private val properties: AggregatorProperties
 ) {
 
-    fun getDetails(request: ProductDetailsRequest): ProductDetailsResponse {
+    fun getDetails(request: ProductDetailsRequest): Mono<ProductDetailsResponse> {
         val normalizedRequest = normalizeRequest(request)
         val requestId = normalizedRequest.techData.requestId
         val startedAtNanos = System.nanoTime()
 
-        val response = if (!normalizedRequest.productId.isNullOrBlank()) {
+        return if (!normalizedRequest.productId.isNullOrBlank()) {
             aggregateByProductId(normalizedRequest, requestId, startedAtNanos)
         } else {
             aggregateByProductName(normalizedRequest, requestId, startedAtNanos)
         }
-
-        return response.block()!!
     }
 
     private fun aggregateByProductId(

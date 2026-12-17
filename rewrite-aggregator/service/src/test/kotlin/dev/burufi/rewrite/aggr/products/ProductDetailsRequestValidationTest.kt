@@ -9,21 +9,18 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
 import org.mockito.Mockito.verifyNoInteractions
 import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest
+import org.springframework.boot.test.autoconfigure.web.reactive.WebFluxTest
 import org.springframework.boot.test.mock.mockito.MockBean
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
-import org.springframework.test.web.servlet.MockMvc
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
-import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
-import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.springframework.test.web.reactive.server.WebTestClient
 
-@WebMvcTest(ProductDetailsController::class)
+@WebFluxTest(ProductDetailsController::class)
 @Import(ProductDetailsService::class, AggregatorConfig::class)
 class ProductDetailsRequestValidationTest {
 
     @Autowired
-    private lateinit var mockMvc: MockMvc
+    private lateinit var webClient: WebTestClient
 
     @MockBean
     private lateinit var productResolverClient: ProductResolverClientResilienceDecorator
@@ -77,23 +74,27 @@ class ProductDetailsRequestValidationTest {
     }
 
     private fun assertBadRequest(content: String?, errorMessage: String) {
-        val request = post("/products/details")
+        val request = webClient.post()
+            .uri("/products/details")
             .contentType(MediaType.APPLICATION_JSON)
-        if (content != null) {
-            request.content(content)
+        val bodySpec = if (content != null) {
+            request.bodyValue(content)
+        } else {
+            request
         }
 
-        mockMvc.perform(request)
-            .andExpect(status().isBadRequest())
-            .andExpect(jsonPath("$.resolution").doesNotExist())
-            .andExpect(jsonPath("$.product").doesNotExist())
-            .andExpect(jsonPath("$.price").doesNotExist())
-            .andExpect(jsonPath("$.availability").doesNotExist())
-            .andExpect(jsonPath("$.techData.requestId").isNotEmpty())
-            .andExpect(jsonPath("$.techData.serviceName").value("aggregator"))
-            .andExpect(jsonPath("$.techData.instanceId").value("local"))
-            .andExpect(jsonPath("$.techData.elapsedMs").value(0))
-            .andExpect(jsonPath("$.techData.responseCode").value("HTTP_ERROR"))
-            .andExpect(jsonPath("$.techData.errorMessage").value(errorMessage))
+        bodySpec.exchange()
+            .expectStatus().isBadRequest
+            .expectBody()
+            .jsonPath("$.resolution").doesNotExist()
+            .jsonPath("$.product").doesNotExist()
+            .jsonPath("$.price").doesNotExist()
+            .jsonPath("$.availability").doesNotExist()
+            .jsonPath("$.techData.requestId").isNotEmpty()
+            .jsonPath("$.techData.serviceName").isEqualTo("aggregator")
+            .jsonPath("$.techData.instanceId").isEqualTo("local")
+            .jsonPath("$.techData.elapsedMs").isEqualTo(0)
+            .jsonPath("$.techData.responseCode").isEqualTo("HTTP_ERROR")
+            .jsonPath("$.techData.errorMessage").isEqualTo(errorMessage)
     }
 }

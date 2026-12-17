@@ -1,6 +1,6 @@
 # Aggregator Service
 
-A Spring Boot WebMVC service that aggregates product resolution, catalog,
+A Spring Boot WebFlux service that aggregates product resolution, catalog,
 pricing, and availability data. It uses nonblocking typed `WebClient` adapters
 decorated with Resilience4j circuit breakers, time limiters, and semaphore
 bulkheads, Reactor `Mono` orchestration for concurrent execution, and the
@@ -156,9 +156,8 @@ service does not fabricate sections for calls that never happened. Total
 elapsed time for a successful name-based request normally approximates the
 resolution time plus the slowest of the three subsequent calls.
 
-The service still renders responses through Spring MVC and calls `.block()`
-once at the servlet boundary. Downstream calls use nonblocking `WebClient`;
-coroutines and a reactive server stack are not used in this stage.
+The service returns `Mono<ProductDetailsResponse>` from the WebFlux controller.
+Downstream calls use nonblocking `WebClient`; coroutines are not used in this stage.
 
 ## Errors and fallbacks
 
@@ -294,5 +293,5 @@ compilation, tests, and runtime verification. From `rewrite-aggregator`, run:
 ```
 
 The test suite includes focused WebClient adapter/decorator tests,
-request-validation tests, and random-port Spring Boot integration tests using
-`TestRestTemplate` and WireMock.
+WebFlux request-validation tests, and random-port Spring Boot integration
+tests using `TestRestTemplate` and WireMock against the embedded Netty server.

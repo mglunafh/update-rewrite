@@ -7,7 +7,7 @@ plugins {
 }
 
 group = "dev.burufi.rewrite"
-version = "1.6-CRTN"
+version = "1.7-CRTN"
 
 repositories {
     mavenCentral()

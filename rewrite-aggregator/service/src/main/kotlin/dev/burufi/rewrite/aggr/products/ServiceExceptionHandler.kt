@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity
 import org.springframework.http.converter.HttpMessageNotReadableException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.RestControllerAdvice
+import org.springframework.web.server.ServerWebInputException
 import java.util.UUID
 
 @RestControllerAdvice
@@ -17,7 +18,11 @@ class ServiceExceptionHandler(
     private val properties: AggregatorProperties
 ) {
 
-    @ExceptionHandler(IllegalArgumentException::class, HttpMessageNotReadableException::class)
+    @ExceptionHandler(
+        IllegalArgumentException::class,
+        HttpMessageNotReadableException::class,
+        ServerWebInputException::class
+    )
     fun handleBadRequest(exception: Exception): ResponseEntity<ProductDetailsResponse> {
         val errorMessage = when (exception) {
             is IllegalArgumentException -> exception.message ?: "Invalid product details request"
