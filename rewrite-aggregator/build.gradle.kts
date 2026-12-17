@@ -7,11 +7,14 @@ plugins {
 }
 
 group = "dev.burufi.rewrite"
-version = "1.4-CRTN"
+version = "1.5-CRTN"
 
 repositories {
     mavenCentral()
 }
+
+// OpenRewrite is applied through rewrite.gradle due to its Gradle 7.6.6 Kotlin DSL incompatibility.
+apply(from = "rewrite.gradle")
 
 subprojects {
     group = rootProject.group

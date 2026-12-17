@@ -263,7 +263,7 @@ Default HTTP and Resilience4j settings:
 | Bulkhead maximum wait duration | 0 ms |
 
 The longer TimeLimiter timeout allows Feign's read timeout to fire first during
-normal operation. All four providers use Boot-managed Resilience4j 2.2.0.
+normal operation. All four providers use Resilience4j 2.3.0.
 
 ## Container image
 
@@ -280,7 +280,8 @@ The task builds the executable JAR and a Paketo image tagged as
 
 ## Tests
 
-This stage requires JDK 17. From `rewrite-aggregator`, run:
+This stage runs Gradle on JDK 17 with a Java 21 toolchain for application
+compilation, tests, and runtime verification. From `rewrite-aggregator`, run:
 
 ```bash
 ./gradlew :service:test

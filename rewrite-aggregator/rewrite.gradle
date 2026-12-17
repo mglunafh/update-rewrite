@@ -1,0 +1,24 @@
+// Kept in sync with gradle/libs.versions.toml. Applied through Groovy because the
+// OpenRewrite 7.39.0 plugin ships Kotlin 2.4 metadata that Gradle 7.6.6's embedded
+// Kotlin DSL compiler cannot read.
+buildscript {
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+    }
+    dependencies {
+        classpath "org.openrewrite:plugin:7.39.0"
+    }
+}
+
+apply plugin: org.openrewrite.gradle.RewritePlugin
+
+dependencies {
+    rewrite platform("org.openrewrite.recipe:rewrite-recipe-bom:3.37.0")
+    rewrite "org.openrewrite.recipe:rewrite-spring"
+}
+
+rewrite {
+    activeRecipe("dev.burufi.rewrite.StageD")
+    failOnInvalidActiveRecipes = true
+}
