@@ -1,18 +1,22 @@
 plugins {
     id 'base'
-    id 'org.openrewrite.rewrite'
+    alias(libs.plugins.openrewrite)
+    alias(libs.plugins.spring.boot) apply false
+    alias(libs.plugins.spring.dependency.management) apply false
+    alias(libs.plugins.kotlin.jvm) apply false
+    alias(libs.plugins.kotlin.spring) apply false
 }
 
 group = 'dev.burufi.rewrite'
-version = '1.2-CRTN'
+version = '1.3-CRTN'
 
 repositories {
     mavenCentral()
 }
 
 dependencies {
-    rewrite(platform('org.openrewrite.recipe:rewrite-recipe-bom:3.37.0'))
-    rewrite('org.openrewrite.recipe:rewrite-spring')
+    rewrite(platform(libs.rewrite.recipe.bom))
+    rewrite(libs.rewrite.spring)
 }
 
 rewrite {

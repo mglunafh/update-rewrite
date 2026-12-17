@@ -1,0 +1,38 @@
+[versions]
+springBoot = "2.7.18"
+springDependencyManagement = "1.1.7"
+springCloud = "2021.0.9"
+kotlin = "1.6.21"
+resilience4j = "1.7.0"
+openrewrite = "7.39.0"
+rewriteRecipeBom = "3.37.0"
+lombok = "1.18.46"
+wiremock = "2.35.0"
+
+[libraries]
+rewrite-recipe-bom = { module = "org.openrewrite.recipe:rewrite-recipe-bom", version.ref = "rewriteRecipeBom" }
+rewrite-spring = { module = "org.openrewrite.recipe:rewrite-spring" }
+
+lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
+
+spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-web" }
+spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
+spring-cloud-starter-openfeign = { module = "org.springframework.cloud:spring-cloud-starter-openfeign" }
+spring-cloud-dependencies = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "springCloud" }
+resilience4j-spring-boot2 = { module = "io.github.resilience4j:resilience4j-spring-boot2" }
+resilience4j-reactor = { module = "io.github.resilience4j:resilience4j-reactor" }
+reactor-core = { module = "io.projectreactor:reactor-core" }
+reactor-test = { module = "io.projectreactor:reactor-test" }
+kotlin-stdlib-jdk8 = { module = "org.jetbrains.kotlin:kotlin-stdlib-jdk8" }
+kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
+jackson-module-kotlin = { module = "com.fasterxml.jackson.module:jackson-module-kotlin" }
+feign-jackson = { module = "io.github.openfeign:feign-jackson" }
+wiremock-jre8-standalone = { module = "com.github.tomakehurst:wiremock-jre8-standalone", version.ref = "wiremock" }
+
+[plugins]
+spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }
+spring-dependency-management = { id = "io.spring.dependency-management", version.ref = "springDependencyManagement" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-spring = { id = "org.jetbrains.kotlin.plugin.spring", version.ref = "kotlin" }
+openrewrite = { id = "org.openrewrite.rewrite", version.ref = "openrewrite" }
