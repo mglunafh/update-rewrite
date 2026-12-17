@@ -1,10 +1,11 @@
 # Aggregator Service
 
 A Spring Boot WebFlux service that aggregates product resolution, catalog,
-pricing, and availability data. It uses nonblocking typed `WebClient` adapters
-decorated with Resilience4j circuit breakers, time limiters, and semaphore
-bulkheads, Reactor `Mono` orchestration for concurrent execution, and the
-shared Java models from the `model` submodule.
+pricing, and availability data. It uses suspending controller and service
+functions, Kotlin coroutine `coroutineScope`/`async` orchestration, nonblocking
+typed `WebClient` adapters, and Resilience4j circuit breakers, time limiters,
+and semaphore bulkheads. It uses the shared Java models from the `model`
+submodule.
 
 ## API
 
@@ -129,12 +130,11 @@ which business data is unavailable.
 ### Product ID supplied
 
 1. Normalize the request and its request ID.
-2. Create cold `Mono` adapters for the resolver, catalog, pricing, and
-   availability calls.
-3. Subscribe to all four calls together with `Mono.zip`.
-4. Execute the decorated nonblocking calls through `WebClient`.
-5. Preserve all four returned sections and add the aggregator's top-level
-   technical metadata.
+2. Enter a `coroutineScope` and start four `async` calls for resolver, catalog,
+   pricing, and availability before awaiting any result.
+3. Execute the decorated nonblocking calls through `WebClient`.
+4. Await all four results and preserve their sections with the aggregator's
+   top-level technical metadata.
 
 The four calls are independent because the incoming product ID can be sent
 directly to catalog, pricing, and availability. Total elapsed time normally
@@ -142,11 +142,12 @@ approximates the slowest call rather than the sum of all four calls.
 
 ### Only product name supplied
 
-1. Call the resolver first.
+1. Call the resolver first and await its result.
 2. Require a successful resolver section containing a nonblank product ID.
 3. Create a new downstream request containing the resolved ID and the same
    request ID.
-4. Call catalog, pricing, and availability concurrently with `Mono.zip`.
+4. Enter a new `coroutineScope` and start catalog, pricing, and availability
+   with three `async` calls before awaiting them.
 5. Preserve the original resolution section together with the three subsequent
    sections.
 
@@ -156,14 +157,33 @@ service does not fabricate sections for calls that never happened. Total
 elapsed time for a successful name-based request normally approximates the
 resolution time plus the slowest of the three subsequent calls.
 
-The service returns `Mono<ProductDetailsResponse>` from the WebFlux controller.
-Downstream calls use nonblocking `WebClient`; coroutines are not used in this stage.
+`ProductDetailsService` uses `coroutineScope`, not `supervisorScope`. Expected
+provider failures are caught inside each child call and converted to fallback
+sections, so successful sibling sections are preserved. Unexpected failures
+propagate out of the scope, cancel unfinished sibling calls, and reach the HTTP
+500 exception handler. Client disconnects and parent cancellation propagate
+through the suspend call chain to WebClient and release any held bulkhead
+permits.
 
 ## Errors and fallbacks
 
 Each typed `WebClient` adapter has separate Resilience4j circuit-breaker and
 time-limiter instances, named with the original command key, and a
-provider-specific semaphore bulkhead. WebClient calls are already nonblocking.
+provider-specific semaphore bulkhead. The decorators are applied in this order:
+
+```text
+circuitBreaker.withCircuitBreaker {
+    timeLimiter.withTimeLimiter {
+        bulkhead.withBulkhead {
+            webClientCall()
+        }
+    }
+}
+```
+
+Fallback handling is outside all decorators. WebClient calls are already
+nonblocking, and coroutine cancellation is rethrown rather than turned into a
+fallback section.
 
 For downstream HTTP 4xx/5xx responses, the failed WebClient call passes through
 the circuit breaker as a failure before the outer fallback attempts to decode
@@ -172,6 +192,14 @@ with the application-context `ObjectMapper`. A valid downstream error section
 is reused unchanged, including its original `techData` and `elapsedMs`.
 Connection, read-timeout, and decoding failures are classified into local
 fallbacks.
+
+If a coroutine is cancelled while waiting, cancellation propagates through the
+TimeLimiter and Bulkhead decorators to the underlying WebClient request. The
+semaphore bulkhead permits are released when the decorated call exits.
+
+The bulkhead is a semaphore bulkhead with `maxConcurrentCalls = 10` and
+`maxWaitDuration = 0`: calls beyond the limit fail immediately with a local
+fallback instead of queuing.
 
 A local fallback is created when no usable structured error body is available,
 or when another failure occurs. Local fallbacks:
@@ -269,10 +297,12 @@ Default HTTP and Resilience4j settings:
 
 The longer TimeLimiter timeout allows WebClient's response/read timeout to fire
 first during normal operation. All four providers use Resilience4j 2.3.0.
+Resilience4j instances are created explicitly through registries in
+`ResilienceRegistries`; the service does not rely on Spring AOP annotations.
 
 ## Container image
 
-With JDK 17 configured and a Docker daemon running, build the image from
+With JDK 21 configured and a Docker daemon running, build the image from
 `rewrite-aggregator`:
 
 ```bash
@@ -280,18 +310,20 @@ With JDK 17 configured and a Docker daemon running, build the image from
 ```
 
 The task builds the executable JAR and a Paketo image tagged as
-`rewrite-aggregator:1.2-CRTN`. When running the Compose stack, set
-`IMAGE_VERSION=1.1-CRTN` to select this image rather than the baseline tag.
+`rewrite-aggregator:1.9-CRTN`. When running the Compose stack with these
+images, set `IMAGE_VERSION=1.9-CRTN` to override the baseline image tag. The
+image runs with `BP_JVM_VERSION=21`.
 
 ## Tests
 
-This stage runs Gradle on JDK 17 with a Java 21 toolchain for application
-compilation, tests, and runtime verification. From `rewrite-aggregator`, run:
+From `rewrite-aggregator`, run:
 
 ```bash
 ./gradlew :service:test
 ```
 
-The test suite includes focused WebClient adapter/decorator tests,
-WebFlux request-validation tests, and random-port Spring Boot integration
-tests using `TestRestTemplate` and WireMock against the embedded Netty server.
+The test suite includes focused coroutine/WebClient adapter decorator tests
+covering circuit breaking, timeouts, semaphore bulkhead rejection, cancellation
+propagation, structured downstream errors, and local fallbacks; WebFlux
+request-validation tests; and random-port Spring Boot integration tests using
+`TestRestTemplate` and WireMock against the embedded Netty server.

@@ -3,7 +3,7 @@
 This module represents a Spring Boot service upgrade scenario with a shared
 Java model and an aggregation endpoint.
 
-## Given
+## Initial stack
 
 1. Gradle **6.0.1**.
 2. Spring Boot **2.2.6**.
@@ -20,13 +20,41 @@ Java model and an aggregation endpoint.
 8. The application is containerized using the **Palantir Docker Gradle
    plugin**.
 
-## Target
+## Final stack
 
-1. Gradle **8.14.7** with **Gradle Kotlin DSL**.
-2. JVM **21**.
-3. Kotlin **1.9.25**.
-4. Spring Boot **8.5.16**.
-5. Build application images with Spring Boot's **`bootBuildImage`** task.
+1. Gradle **8.14.7** with **Gradle Kotlin DSL** and the wrapper.
+2. Gradle daemon on **JDK 21**, with a Java 21 toolchain for applications and tests.
+3. Kotlin **1.9.25**, coroutines **1.8.1**, Spring Boot **3.5.16**.
+4. Shared model bytecode remains **Java 8**.
+5. Aggregator: **Spring WebFlux**, suspending controller/service functions,
+   `coroutineScope`/`async` concurrency, nonblocking **`WebClient`**, and
+   **Resilience4j 2.3.0** CircuitBreaker, TimeLimiter, and semaphore Bulkhead.
+6. Dependency versions are centralized in `gradle/libs.versions.toml`; Spring
+   Boot and Resilience4j BOMs use native `platform(...)` imports. Spring
+   Dependency Management, Spring Cloud, OpenFeign, Hystrix, Palantir Docker,
+   and application-level Reactor `Mono` pipelines are absent.
+7. Container images are built with Spring Boot's **`bootBuildImage`** task.
+
+## Modules
+
+| Module | Purpose |
+| --- | --- |
+| `model` | Shared Java model compiled to **Java 8 bytecode** for the service and external consumers. |
+| `service` | Aggregator using **Spring WebFlux**, suspending Kotlin functions, coroutine `async` calls, nonblocking `WebClient`, and Resilience4j. |
+| `downstream-service` | Spring MVC simulator for resolver, catalog, pricing, and availability providers. |
+
+## Build and image tasks
+
+Run builds with the wrapper from `rewrite-aggregator` on JDK 21:
+
+```bash
+./gradlew clean test
+./gradlew :service:bootBuildImage :downstream-service:bootBuildImage
+```
+
+The image tasks produce `rewrite-aggregator:1.9-CRTN` and
+`rewrite-downstream-service:1.9-CRTN`. Use the Compose stack with
+`IMAGE_VERSION=1.9-CRTN` from the repository `compose` directory.
 
 ## Stage B1 Docker 29 compatibility
 
