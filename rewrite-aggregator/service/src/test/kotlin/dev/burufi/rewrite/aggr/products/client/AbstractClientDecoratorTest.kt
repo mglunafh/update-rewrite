@@ -24,6 +24,11 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
 import io.github.resilience4j.timelimiter.TimeLimiterConfig
 import io.github.resilience4j.timelimiter.TimeLimiterRegistry
 import io.netty.channel.ChannelOption
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -37,6 +42,7 @@ import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.client.reactive.ReactorClientHttpConnector
+import org.springframework.web.reactive.function.client.ClientResponse
 import org.springframework.web.reactive.function.client.WebClient
 import org.springframework.web.reactive.function.client.WebClientRequestException
 import org.springframework.web.reactive.function.client.WebClientResponseException
@@ -50,6 +56,8 @@ import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Shared WebClient and Resilience4j decorator tests against a WireMock server.
@@ -73,11 +81,11 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
 
     protected abstract fun createClient(webClient: WebClient): C
     protected abstract fun createDecorator(client: C): D
-    protected abstract fun call(decorator: D, request: ProductDetailsRequest): Mono<ResponseSection<T>>
+    protected abstract suspend fun call(decorator: D, request: ProductDetailsRequest): ResponseSection<T>
     protected abstract fun assertBusinessData(data: T)
 
     protected fun execute(decorator: D, request: ProductDetailsRequest): ResponseSection<T> =
-        call(decorator, request).block()!!
+        runBlocking { call(decorator, request) }
 
     protected lateinit var resilienceRegistries: ResilienceRegistries
 
@@ -106,16 +114,40 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     }
 
     @Test
-    fun `does not call the provider until the returned Mono is subscribed`() {
-        stubResponse(successResponse())
-        val decorator = resilienceDecorator()
-        val mono = call(decorator, request())
+    fun `propagates cancellation to WebClient and releases the bulkhead permit`() = runBlocking {
+        configureBulkhead(maxConcurrentCalls = 1)
+        val calls = AtomicInteger()
+        val cancellationObserved = AtomicBoolean(false)
+        val decorator = createDecorator(createClient(cancellationWebClient(calls, cancellationObserved)))
 
-        assertEquals(0, requestCount())
-        assertProviderSuccess(mono.block()!!)
-        assertEquals(1, requestCount())
-        assertProviderSuccess(mono.block()!!)
-        assertEquals(2, requestCount())
+        val callJob = async(Dispatchers.Default) { call(decorator, request()) }
+        awaitCondition { calls.get() == 1 }
+        callJob.cancelAndJoin()
+
+        assertTrue(cancellationObserved.get(), "Cancellation did not reach WebClient")
+        assertProviderSuccess(execute(decorator, request()))
+        assertEquals(2, calls.get())
+    }
+
+    @Test
+    fun `sibling failure cancels WebClient call and releases the bulkhead permit`() = runBlocking {
+        configureBulkhead(maxConcurrentCalls = 1)
+        val calls = AtomicInteger()
+        val cancellationObserved = AtomicBoolean(false)
+        val decorator = createDecorator(createClient(cancellationWebClient(calls, cancellationObserved)))
+
+        val failure = runCatching {
+            coroutineScope {
+                async(Dispatchers.Default) { call(decorator, request()) }
+                awaitCondition { calls.get() == 1 }
+                throw IllegalStateException("unexpected sibling failure")
+            }
+        }
+
+        assertTrue(failure.exceptionOrNull() is IllegalStateException)
+        assertTrue(cancellationObserved.get(), "Cancellation did not reach WebClient")
+        assertProviderSuccess(execute(decorator, request()))
+        assertEquals(2, calls.get())
     }
 
     @ParameterizedTest
@@ -205,6 +237,22 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
 
         assertFallback(response, ResponseCode.TIMEOUT, "$providerDisplayName request timed out")
         verifyRequestId()
+    }
+
+    @Test
+    fun `releases the bulkhead permit when the time limiter times out`() {
+        configureBulkhead(maxConcurrentCalls = 1)
+        configureTimeLimiter(timeoutMs = 150)
+        stubResponse(successResponse(delayMs = 1_000))
+        val decorator = resilienceDecorator(readTimeoutMs = 2_000)
+
+        val timedOut = execute(decorator, request())
+        assertFallback(timedOut, ResponseCode.TIMEOUT, "$providerDisplayName request timed out")
+
+        wireMock.resetMappings()
+        stubResponse(successResponse())
+        assertProviderSuccess(execute(decorator, request()))
+        verifyRequestId(expectedRequests = 2)
     }
 
     @Test
@@ -445,6 +493,27 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
         return createDecorator(createClient(webClient))
     }
 
+    private fun cancellationWebClient(
+        calls: AtomicInteger,
+        cancellationObserved: AtomicBoolean
+    ): WebClient =
+        WebClient.builder()
+            .baseUrl("http://localhost")
+            .exchangeFunction {
+                if (calls.incrementAndGet() == 1) {
+                    Mono.never<ClientResponse>()
+                        .doOnCancel { cancellationObserved.set(true) }
+                } else {
+                    Mono.just(
+                        ClientResponse.create(HttpStatus.OK)
+                            .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+                            .body(successBody())
+                            .build()
+                    )
+                }
+            }
+            .build()
+
     private fun resilienceDecoratorForError(cause: Throwable): D {
         val webClient = WebClient.builder()
             .baseUrl("http://localhost")
@@ -507,6 +576,14 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
             Thread.sleep(10)
         }
         assertEquals(expectedRequests, requestCount())
+    }
+
+    private fun awaitCondition(condition: () -> Boolean) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+        while (!condition() && System.nanoTime() < deadline) {
+            Thread.sleep(10)
+        }
+        assertTrue(condition(), "Condition was not met before timeout")
     }
 
     private fun requestCount(): Int =

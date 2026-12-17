@@ -7,15 +7,15 @@ import dev.burufi.rewrite.aggr.model.ResponseTechData
 import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import dev.burufi.rewrite.aggr.products.config.ResilienceRegistries
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException
-import io.github.resilience4j.reactor.bulkhead.operator.BulkheadOperator
-import io.github.resilience4j.reactor.circuitbreaker.operator.CircuitBreakerOperator
-import io.github.resilience4j.reactor.timelimiter.TimeLimiterOperator
+import io.github.resilience4j.kotlin.bulkhead.executeSuspendFunction as withBulkhead
+import io.github.resilience4j.kotlin.circuitbreaker.executeSuspendFunction as withCircuitBreaker
+import io.github.resilience4j.kotlin.timelimiter.executeSuspendFunction as withTimeLimiter
 import io.netty.handler.timeout.ReadTimeoutException
+import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 import org.springframework.core.codec.CodecException
 import org.springframework.web.reactive.function.client.WebClientRequestException
 import org.springframework.web.reactive.function.client.WebClientResponseException
-import reactor.core.publisher.Mono
 import reactor.netty.http.client.PrematureCloseException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -36,28 +36,32 @@ abstract class AbstractClientResilienceDecorator<T>(
     private val timeLimiter = resilienceRegistries.timeLimiters.timeLimiter(commandKey)
     private val bulkhead = resilienceRegistries.bulkheads.bulkhead(bulkheadKey)
 
-    protected fun execute(
+    protected suspend fun execute(
         request: ProductDetailsRequest,
-        call: () -> Mono<ResponseSection<T>>
-    ): Mono<ResponseSection<T>> =
-        Mono.defer {
-            val startedAtNanos = System.nanoTime()
-
-            call()
-                .transformDeferred(BulkheadOperator.of(bulkhead))
-                .transformDeferred(TimeLimiterOperator.of(timeLimiter))
-                .transformDeferred(CircuitBreakerOperator.of(circuitBreaker))
-                .onErrorResume { cause ->
-                    Mono.fromCallable { getDetailsFallback(request, cause) }
-                }
-                .doOnNext { response ->
-                    if (response is LocalFallbackResponseSection) {
-                        response.techData.elapsedMs = TimeUnit.NANOSECONDS.toMillis(
-                            System.nanoTime() - startedAtNanos
-                        )
+        call: suspend () -> ResponseSection<T>
+    ): ResponseSection<T> {
+        val startedAtNanos = System.nanoTime()
+        val response = try {
+            circuitBreaker.withCircuitBreaker {
+                timeLimiter.withTimeLimiter {
+                    bulkhead.withBulkhead {
+                        call()
                     }
                 }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (cause: Throwable) {
+            getDetailsFallback(request, cause)
         }
+
+        if (response is LocalFallbackResponseSection) {
+            response.techData.elapsedMs = TimeUnit.NANOSECONDS.toMillis(
+                System.nanoTime() - startedAtNanos
+            )
+        }
+        return response
+    }
 
     private fun getDetailsFallback(
         request: ProductDetailsRequest,

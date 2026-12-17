@@ -22,6 +22,6 @@ class CatalogClientResilienceDecorator(
     downstreamErrorResponseExtractor,
     resilienceRegistries
 ) {
-    fun getDetails(request: ProductDetailsRequest) =
+    suspend fun getDetails(request: ProductDetailsRequest) =
         execute(request) { client.getDetails(request) }
 }

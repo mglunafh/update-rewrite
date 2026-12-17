@@ -6,7 +6,6 @@ import dev.burufi.rewrite.aggr.model.ResponseSection
 import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.springframework.web.reactive.function.client.WebClient
-import reactor.core.publisher.Mono
 
 /**
  * Tests [CatalogClient] and [CatalogClientResilienceDecorator] against WireMock.
@@ -38,10 +37,10 @@ class CatalogClientDecoratorTest :
             resilienceRegistries
         )
 
-    override fun call(
+    override suspend fun call(
         decorator: CatalogClientResilienceDecorator,
         request: ProductDetailsRequest
-    ): Mono<ResponseSection<ProductInfo>> = decorator.getDetails(request)
+    ): ResponseSection<ProductInfo> = decorator.getDetails(request)
 
     override fun assertBusinessData(data: ProductInfo) {
         assertEquals("product-100", data.id)

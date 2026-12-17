@@ -23,16 +23,17 @@ dependencies {
     implementation(libs.spring.boot.starter.webflux)
     implementation(libs.spring.boot.starter.actuator)
     implementation(libs.resilience4j.spring.boot3)
-    implementation(libs.resilience4j.reactor)
-    implementation(libs.reactor.core)
+    implementation(libs.resilience4j.kotlin)
     implementation(libs.kotlin.stdlib)
     implementation(libs.kotlin.reflect)
+    implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.coroutines.reactor)
     implementation(libs.jackson.module.kotlin)
 
     testImplementation(libs.spring.boot.starter.test) {
         exclude(group = "org.junit.vintage", module = "junit-vintage-engine")
     }
-    testImplementation(libs.reactor.test)
+    testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.wiremock.standalone)
 }
 

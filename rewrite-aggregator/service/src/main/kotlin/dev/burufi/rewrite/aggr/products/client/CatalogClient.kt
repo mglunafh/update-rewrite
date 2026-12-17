@@ -6,12 +6,12 @@ import dev.burufi.rewrite.aggr.model.ResponseSection
 import org.springframework.core.ParameterizedTypeReference
 import org.springframework.http.MediaType
 import org.springframework.web.reactive.function.client.WebClient
-import reactor.core.publisher.Mono
+import kotlinx.coroutines.reactive.awaitSingle
 
 class CatalogClient(
     private val webClient: WebClient
 ) {
-    fun getDetails(request: ProductDetailsRequest): Mono<ResponseSection<ProductInfo>> =
+    suspend fun getDetails(request: ProductDetailsRequest): ResponseSection<ProductInfo> =
         webClient.post()
             .uri("/catalog/details")
             .contentType(MediaType.APPLICATION_JSON)
@@ -19,6 +19,7 @@ class CatalogClient(
             .bodyValue(request)
             .retrieve()
             .bodyToMono(responseType)
+            .awaitSingle()
 
     private companion object {
         val responseType = object : ParameterizedTypeReference<ResponseSection<ProductInfo>>() {}

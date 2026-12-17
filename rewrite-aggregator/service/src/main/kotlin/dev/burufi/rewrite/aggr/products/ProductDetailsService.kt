@@ -15,8 +15,9 @@ import dev.burufi.rewrite.aggr.products.client.CatalogClientResilienceDecorator
 import dev.burufi.rewrite.aggr.products.client.PricingClientResilienceDecorator
 import dev.burufi.rewrite.aggr.products.client.ProductResolverClientResilienceDecorator
 import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import org.springframework.stereotype.Service
-import reactor.core.publisher.Mono
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
@@ -29,7 +30,7 @@ class ProductDetailsService(
     private val properties: AggregatorProperties
 ) {
 
-    fun getDetails(request: ProductDetailsRequest): Mono<ProductDetailsResponse> {
+    suspend fun getDetails(request: ProductDetailsRequest): ProductDetailsResponse {
         val normalizedRequest = normalizeRequest(request)
         val requestId = normalizedRequest.techData.requestId
         val startedAtNanos = System.nanoTime()
@@ -41,71 +42,69 @@ class ProductDetailsService(
         }
     }
 
-    private fun aggregateByProductId(
+    private suspend fun aggregateByProductId(
         request: ProductDetailsRequest,
         requestId: String,
         startedAtNanos: Long
-    ): Mono<ProductDetailsResponse> =
-        Mono.zip(
-            resolve(request),
-            getCatalogDetails(request),
-            getPricingDetails(request),
-            getAvailabilityDetails(request)
-        ).map { sections ->
+    ): ProductDetailsResponse = coroutineScope {
+        val resolution = async { resolve(request) }
+        val product = async { getCatalogDetails(request) }
+        val price = async { getPricingDetails(request) }
+        val availability = async { getAvailabilityDetails(request) }
+
+        response(
+            requestId,
+            startedAtNanos,
+            resolution.await(),
+            product.await(),
+            price.await(),
+            availability.await()
+        )
+    }
+
+    private suspend fun aggregateByProductName(
+        request: ProductDetailsRequest,
+        requestId: String,
+        startedAtNanos: Long
+    ): ProductDetailsResponse {
+        val resolution = resolve(request)
+        val productId = resolution.usableProductId()
+            ?: return response(requestId, startedAtNanos, resolution)
+
+        val resolvedRequest = ProductDetailsRequest(
+            productId,
+            null,
+            RequestTechData(requestId)
+        )
+
+        return coroutineScope {
+            val product = async { getCatalogDetails(resolvedRequest) }
+            val price = async { getPricingDetails(resolvedRequest) }
+            val availability = async { getAvailabilityDetails(resolvedRequest) }
+
             response(
                 requestId,
                 startedAtNanos,
-                sections.t1,
-                sections.t2,
-                sections.t3,
-                sections.t4
+                resolution,
+                product.await(),
+                price.await(),
+                availability.await()
             )
         }
+    }
 
-    private fun aggregateByProductName(
-        request: ProductDetailsRequest,
-        requestId: String,
-        startedAtNanos: Long
-    ): Mono<ProductDetailsResponse> =
-        resolve(request).flatMap { resolution ->
-            val productId = resolution.usableProductId()
-            if (productId == null) {
-                Mono.just(response(requestId, startedAtNanos, resolution))
-            } else {
-                val resolvedRequest = ProductDetailsRequest(
-                    productId,
-                    null,
-                    RequestTechData(requestId)
-                )
-                Mono.zip(
-                    getCatalogDetails(resolvedRequest),
-                    getPricingDetails(resolvedRequest),
-                    getAvailabilityDetails(resolvedRequest)
-                ).map { sections ->
-                    response(
-                        requestId,
-                        startedAtNanos,
-                        resolution,
-                        sections.t1,
-                        sections.t2,
-                        sections.t3
-                    )
-                }
-            }
-        }
-
-    private fun resolve(request: ProductDetailsRequest): Mono<ResponseSection<ProductReference>> =
+    private suspend fun resolve(request: ProductDetailsRequest): ResponseSection<ProductReference> =
         productResolverClient.getDetails(request)
 
-    private fun getCatalogDetails(request: ProductDetailsRequest): Mono<ResponseSection<ProductInfo>> =
+    private suspend fun getCatalogDetails(request: ProductDetailsRequest): ResponseSection<ProductInfo> =
         catalogClient.getDetails(request)
 
-    private fun getPricingDetails(request: ProductDetailsRequest): Mono<ResponseSection<PriceInfo>> =
+    private suspend fun getPricingDetails(request: ProductDetailsRequest): ResponseSection<PriceInfo> =
         pricingClient.getDetails(request)
 
-    private fun getAvailabilityDetails(
+    private suspend fun getAvailabilityDetails(
         request: ProductDetailsRequest
-    ): Mono<ResponseSection<AvailabilityInfo>> =
+    ): ResponseSection<AvailabilityInfo> =
         availabilityClient.getDetails(request)
 
     private fun normalizeRequest(request: ProductDetailsRequest): ProductDetailsRequest {
