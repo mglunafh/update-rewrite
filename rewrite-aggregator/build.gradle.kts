@@ -25,5 +25,5 @@ subprojects {
 }
 
 tasks.wrapper {
-    distributionUrl = "https://services.gradle.org/distributions/gradle-7.6.6-bin.zip"
+    distributionUrl = "https://services.gradle.org/distributions/gradle-8.14.7-bin.zip"
 }
