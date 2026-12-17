@@ -1,9 +1,8 @@
 [versions]
-springBoot = "2.7.18"
+springBoot = "3.2.12"
 springDependencyManagement = "1.1.7"
-springCloud = "2021.0.9"
-kotlin = "1.6.21"
-resilience4j = "1.7.0"
+springCloud = "2023.0.6"
+kotlin = "1.9.25"
 openrewrite = "7.39.0"
 rewriteRecipeBom = "3.37.0"
 lombok = "1.18.46"
@@ -20,7 +19,7 @@ spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-
 spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
 spring-cloud-starter-openfeign = { module = "org.springframework.cloud:spring-cloud-starter-openfeign" }
 spring-cloud-dependencies = { module = "org.springframework.cloud:spring-cloud-dependencies", version.ref = "springCloud" }
-resilience4j-spring-boot2 = { module = "io.github.resilience4j:resilience4j-spring-boot2" }
+resilience4j-spring-boot3 = { module = "io.github.resilience4j:resilience4j-spring-boot3" }
 resilience4j-reactor = { module = "io.github.resilience4j:resilience4j-reactor" }
 reactor-core = { module = "io.projectreactor:reactor-core" }
 reactor-test = { module = "io.projectreactor:reactor-test" }

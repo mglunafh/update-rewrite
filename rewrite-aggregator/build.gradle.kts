@@ -1,5 +1,3 @@
-import org.gradle.api.tasks.wrapper.Wrapper
-
 plugins {
     id("base")
     alias(libs.plugins.spring.boot) apply false
@@ -9,7 +7,7 @@ plugins {
 }
 
 group = "dev.burufi.rewrite"
-version = "1.3-CRTN"
+version = "1.4-CRTN"
 
 repositories {
     mavenCentral()
@@ -24,6 +22,6 @@ subprojects {
     }
 }
 
-tasks.named<Wrapper>("wrapper") {
+tasks.wrapper {
     distributionUrl = "https://services.gradle.org/distributions/gradle-7.6.6-bin.zip"
 }

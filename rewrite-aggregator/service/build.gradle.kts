@@ -19,7 +19,7 @@ dependencies {
     implementation(libs.spring.boot.starter.web)
     implementation(libs.spring.boot.starter.actuator)
     implementation(libs.spring.cloud.starter.openfeign)
-    implementation(libs.resilience4j.spring.boot2)
+    implementation(libs.resilience4j.spring.boot3)
     implementation(libs.resilience4j.reactor)
     implementation(libs.reactor.core)
     implementation(libs.kotlin.stdlib.jdk8)
@@ -54,6 +54,6 @@ tasks.named<Test>("test") {
 }
 
 tasks.named<BootBuildImage>("bootBuildImage") {
-    imageName = "rewrite-aggregator:${project.version}"
-    environment = mapOf("BP_JVM_VERSION" to "17")
+    imageName.set("rewrite-aggregator:${project.version}")
+    environment.set(mapOf("BP_JVM_VERSION" to "17"))
 }

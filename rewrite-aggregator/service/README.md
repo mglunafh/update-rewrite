@@ -132,7 +132,7 @@ which business data is unavailable.
 2. Create cold `Mono` adapters for the resolver, catalog, pricing, and
    availability calls.
 3. Subscribe to all four calls together with `Mono.zip`.
-4. Run the blocking decorated calls on Reactor's elastic scheduler.
+4. Run the blocking decorated calls on Reactor's bounded elastic scheduler.
 5. Preserve all four returned sections and add the aggregator's top-level
    technical metadata.
 
@@ -163,7 +163,7 @@ WebClient, coroutines, or WebFlux.
 
 Each Feign client has separate Resilience4j circuit-breaker and time-limiter
 instances, named with the original command key, and a provider-specific
-semaphore bulkhead. Blocking Feign calls still run on Reactor's elastic
+semaphore bulkhead. Blocking Feign calls still run on Reactor's bounded elastic
 scheduler.
 
 For downstream HTTP 4xx/5xx responses, the service attempts to decode the
@@ -263,7 +263,7 @@ Default HTTP and Resilience4j settings:
 | Bulkhead maximum wait duration | 0 ms |
 
 The longer TimeLimiter timeout allows Feign's read timeout to fire first during
-normal operation. All four providers use Boot-managed Resilience4j 1.7.0.
+normal operation. All four providers use Boot-managed Resilience4j 2.2.0.
 
 ## Container image
 

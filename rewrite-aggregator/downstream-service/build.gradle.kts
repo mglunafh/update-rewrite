@@ -39,6 +39,6 @@ tasks.named<Test>("test") {
 }
 
 tasks.named<BootBuildImage>("bootBuildImage") {
-    imageName = "rewrite-downstream-service:${project.version}"
-    environment = mapOf("BP_JVM_VERSION" to "17")
+    imageName.set("rewrite-downstream-service:${project.version}")
+    environment.set(mapOf("BP_JVM_VERSION" to "17"))
 }

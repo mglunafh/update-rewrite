@@ -7,7 +7,7 @@ import reactor.core.scheduler.Schedulers
 import java.util.concurrent.TimeUnit
 
 /**
- * Adapts blocking downstream calls to cold [Mono] instances on an elastic scheduler.
+ * Adapts blocking downstream calls to cold [Mono] instances on a bounded elastic scheduler.
  */
 object DownstreamCallExecutor {
 
@@ -23,5 +23,5 @@ object DownstreamCallExecutor {
             }
 
             response
-        }.subscribeOn(Schedulers.elastic())
+        }.subscribeOn(Schedulers.boundedElastic())
 }

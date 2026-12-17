@@ -36,7 +36,7 @@ class DownstreamCallExecutorTest {
     }
 
     @Test
-    fun `executes the blocking call on an elastic thread`() {
+    fun `executes the blocking call on a bounded elastic thread`() {
         val subscribingThread = Thread.currentThread()
         lateinit var callingThread: Thread
 
@@ -46,7 +46,7 @@ class DownstreamCallExecutorTest {
         }.block()
 
         assertNotSame(subscribingThread, callingThread)
-        assertTrue(callingThread.name.startsWith("elastic-"))
+        assertTrue(callingThread.name.startsWith("boundedElastic-"))
     }
 
     @Test
