@@ -1,13 +1,12 @@
 plugins {
     id("base")
     alias(libs.plugins.spring.boot) apply false
-    alias(libs.plugins.spring.dependency.management) apply false
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.spring) apply false
 }
 
 group = "dev.burufi.rewrite"
-version = "1.8-CRTN"
+version = "1.9-CRTN"
 
 repositories {
     mavenCentral()

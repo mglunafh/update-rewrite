@@ -3,7 +3,6 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
     alias(libs.plugins.spring.boot)
-    alias(libs.plugins.spring.dependency.management)
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.spring)
 }
@@ -19,6 +18,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(enforcedPlatform(libs.spring.boot.dependencies))
+    implementation(platform(libs.resilience4j.bom))
     implementation(project(":model"))
     implementation(libs.spring.boot.starter.webflux)
     implementation(libs.spring.boot.starter.actuator)
@@ -35,14 +36,6 @@ dependencies {
     }
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.wiremock.standalone)
-}
-
-val resilience4jBom = libs.resilience4j.bom.get()
-
-dependencyManagement {
-    imports {
-        mavenBom("${resilience4jBom.module.group}:${resilience4jBom.module.name}:${resilience4jBom.versionConstraint.requiredVersion}")
-    }
 }
 
 tasks.withType<KotlinCompile>().configureEach {

@@ -1,6 +1,5 @@
 [versions]
 springBoot = "3.5.16"
-springDependencyManagement = "1.1.7"
 kotlin = "1.9.25"
 resilience4j = "2.3.0"
 openrewrite = "7.39.0"
@@ -14,6 +13,7 @@ rewrite-spring = { module = "org.openrewrite.recipe:rewrite-spring" }
 
 lombok = { module = "org.projectlombok:lombok", version.ref = "lombok" }
 
+spring-boot-dependencies = { module = "org.springframework.boot:spring-boot-dependencies", version.ref = "springBoot" }
 spring-boot-starter-web = { module = "org.springframework.boot:spring-boot-starter-web" }
 spring-boot-starter-webflux = { module = "org.springframework.boot:spring-boot-starter-webflux" }
 spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
@@ -31,7 +31,6 @@ wiremock-standalone = { module = "org.wiremock:wiremock-standalone", version.ref
 
 [plugins]
 spring-boot = { id = "org.springframework.boot", version.ref = "springBoot" }
-spring-dependency-management = { id = "io.spring.dependency-management", version.ref = "springDependencyManagement" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-spring = { id = "org.jetbrains.kotlin.plugin.spring", version.ref = "kotlin" }
 openrewrite = { id = "org.openrewrite.rewrite", version.ref = "openrewrite" }
