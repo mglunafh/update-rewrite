@@ -5,6 +5,8 @@ import dev.burufi.rewrite.aggr.model.ProductReference
 import dev.burufi.rewrite.aggr.model.ResponseSection
 import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.springframework.web.reactive.function.client.WebClient
+import reactor.core.publisher.Mono
 
 /**
  * Tests [ProductResolverClient] and [ProductResolverClientResilienceDecorator] against WireMock.
@@ -12,7 +14,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 class ProductResolverClientDecoratorTest :
     AbstractClientDecoratorTest<ProductResolverClient, ProductResolverClientResilienceDecorator, ProductReference>() {
 
-    override val clientClass = ProductResolverClient::class.java
     override val endpointPath = "/resolver/details"
     override val providerName = "resolver"
     override val providerDisplayName = "Resolver"
@@ -25,6 +26,8 @@ class ProductResolverClientDecoratorTest :
         }
         """.trimIndent()
 
+    override fun createClient(webClient: WebClient) = ProductResolverClient(webClient)
+
     override fun createDecorator(client: ProductResolverClient) =
         ProductResolverClientResilienceDecorator(
             client,
@@ -33,10 +36,10 @@ class ProductResolverClientDecoratorTest :
             resilienceRegistries
         )
 
-    override fun execute(
+    override fun call(
         decorator: ProductResolverClientResilienceDecorator,
         request: ProductDetailsRequest
-    ): ResponseSection<ProductReference> = decorator.getDetails(request).block()!!
+    ): Mono<ResponseSection<ProductReference>> = decorator.getDetails(request)
 
     override fun assertBusinessData(data: ProductReference) {
         assertEquals("product-100", data.productId)

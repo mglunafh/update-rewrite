@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component
 
 @Component
 class AvailabilityClientResilienceDecorator(
-    private val availabilityClient: AvailabilityClient,
+    private val client: AvailabilityClient,
     properties: AggregatorProperties,
     downstreamErrorResponseExtractor: DownstreamErrorResponseExtractor,
     resilienceRegistries: ResilienceRegistries
@@ -23,5 +23,5 @@ class AvailabilityClientResilienceDecorator(
     resilienceRegistries
 ) {
     fun getDetails(request: ProductDetailsRequest) =
-        execute(request) { availabilityClient.getDetails(request) }
+        execute(request) { client.getDetails(request) }
 }

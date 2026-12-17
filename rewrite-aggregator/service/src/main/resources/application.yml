@@ -1,13 +1,6 @@
 spring:
   application:
     name: aggregator
-  cloud:
-    openfeign:
-      client:
-        config:
-          default:
-            connect-timeout: 1000
-            read-timeout: 2000
 
 aggregator:
   instance-id: ${INSTANCE_ID:local}
@@ -17,3 +10,5 @@ downstream:
   catalog-url: ${CATALOG_URL:http://localhost:8081}
   pricing-url: ${PRICING_URL:http://localhost:8081}
   availability-url: ${AVAILABILITY_URL:http://localhost:8081}
+  connect-timeout-ms: ${DOWNSTREAM_CONNECT_TIMEOUT_MS:1000}
+  read-timeout-ms: ${DOWNSTREAM_READ_TIMEOUT_MS:2000}

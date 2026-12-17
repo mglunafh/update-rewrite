@@ -16,11 +16,6 @@ import dev.burufi.rewrite.aggr.model.RequestTechData
 import dev.burufi.rewrite.aggr.model.ResponseCode
 import dev.burufi.rewrite.aggr.model.ResponseSection
 import dev.burufi.rewrite.aggr.products.config.ResilienceRegistries
-import feign.Feign
-import feign.Request
-import feign.Retryer
-import feign.jackson.JacksonDecoder
-import feign.jackson.JacksonEncoder
 import io.github.resilience4j.bulkhead.BulkheadConfig
 import io.github.resilience4j.bulkhead.BulkheadRegistry
 import io.github.resilience4j.circuitbreaker.CircuitBreaker
@@ -28,6 +23,7 @@ import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig
 import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
 import io.github.resilience4j.timelimiter.TimeLimiterConfig
 import io.github.resilience4j.timelimiter.TimeLimiterRegistry
+import io.netty.channel.ChannelOption
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -36,38 +32,52 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
-import org.springframework.cloud.openfeign.support.SpringMvcContract
 import org.springframework.http.HttpHeaders
+import org.springframework.http.HttpMethod
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
+import org.springframework.http.client.reactive.ReactorClientHttpConnector
+import org.springframework.web.reactive.function.client.WebClient
+import org.springframework.web.reactive.function.client.WebClientRequestException
+import org.springframework.web.reactive.function.client.WebClientResponseException
+import reactor.core.publisher.Mono
+import reactor.netty.http.client.HttpClient
+import reactor.netty.http.client.PrematureCloseException
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
+import java.net.URI
+import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 
 /**
- * Shared Feign and Resilience4j decorator tests against a WireMock server.
+ * Shared WebClient and Resilience4j decorator tests against a WireMock server.
  *
- * The test manually creates each Feign client and decorator with fresh registries.
+ * The test manually creates each WebClient adapter and decorator with fresh registries.
  * It does not start a full-blown Spring Boot test or application context.
  *
- * @param C The Feign client interface type.
- * @param D The resilience decorator type that calls the Feign client.
+ * @param C The typed WebClient adapter type.
+ * @param D The resilience decorator type that calls the adapter.
  * @param T The business data type contained in the client's [ResponseSection].
  */
 abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
 
     protected val downstreamErrorResponseExtractor = DownstreamErrorResponseExtractor(ObjectMapper())
 
-    protected abstract val clientClass: Class<C>
     protected abstract val endpointPath: String
     protected abstract val providerName: String
     protected abstract val providerDisplayName: String
     protected abstract val commandKey: String
     protected abstract val successDataJson: String
 
+    protected abstract fun createClient(webClient: WebClient): C
     protected abstract fun createDecorator(client: C): D
-    protected abstract fun execute(decorator: D, request: ProductDetailsRequest): ResponseSection<T>
+    protected abstract fun call(decorator: D, request: ProductDetailsRequest): Mono<ResponseSection<T>>
     protected abstract fun assertBusinessData(data: T)
+
+    protected fun execute(decorator: D, request: ProductDetailsRequest): ResponseSection<T> =
+        call(decorator, request).block()!!
 
     protected lateinit var resilienceRegistries: ResilienceRegistries
 
@@ -93,6 +103,19 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
 
         assertProviderSuccess(response)
         verifyRequestId()
+    }
+
+    @Test
+    fun `does not call the provider until the returned Mono is subscribed`() {
+        stubResponse(successResponse())
+        val decorator = resilienceDecorator()
+        val mono = call(decorator, request())
+
+        assertEquals(0, requestCount())
+        assertProviderSuccess(mono.block()!!)
+        assertEquals(1, requestCount())
+        assertProviderSuccess(mono.block()!!)
+        assertEquals(2, requestCount())
     }
 
     @ParameterizedTest
@@ -174,7 +197,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     }
 
     @Test
-    fun `returns TIMEOUT fallback when time limiter times out before Feign`() {
+    fun `returns TIMEOUT fallback when time limiter times out before WebClient`() {
         configureTimeLimiter(timeoutMs = 150)
         stubResponse(successResponse(delayMs = 1_000))
 
@@ -185,7 +208,7 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
     }
 
     @Test
-    fun `returns TIMEOUT fallback when Feign read times out before time limiter`() {
+    fun `returns TIMEOUT fallback when WebClient response times out before time limiter`() {
         configureTimeLimiter(timeoutMs = 2_000)
         stubResponse(successResponse(delayMs = 1_000))
 
@@ -206,6 +229,85 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
             ResponseCode.CONNECTION_ERROR,
             "Could not connect to $providerName service"
         )
+    }
+
+    @Test
+    fun `returns CONNECTION_ERROR fallback when the connection is refused`() {
+        val unusedPort = ServerSocket(0).use { it.localPort }
+
+        val response = execute(
+            resilienceDecorator(baseUrl = "http://localhost:$unusedPort"),
+            request()
+        )
+
+        assertFallback(
+            response,
+            ResponseCode.CONNECTION_ERROR,
+            "Could not connect to $providerName service"
+        )
+    }
+
+    @Test
+    fun `returns UNKNOWN fallback for an unexpected runtime failure`() {
+        val response = execute(
+            resilienceDecoratorForError(IllegalStateException("unexpected failure")),
+            request()
+        )
+
+        assertFallback(response, ResponseCode.UNKNOWN, "$providerDisplayName request failed")
+    }
+
+    @Test
+    fun `returns TIMEOUT fallback for a direct SocketTimeoutException`() {
+        val response = execute(
+            resilienceDecoratorForError(SocketTimeoutException("read timed out")),
+            request()
+        )
+
+        assertFallback(response, ResponseCode.TIMEOUT, "$providerDisplayName request timed out")
+    }
+
+    @Test
+    fun `returns TIMEOUT fallback when a WebClientRequestException wraps a timeout cause`() {
+        val cause = WebClientRequestException(
+            SocketTimeoutException("read timed out"),
+            HttpMethod.POST,
+            URI.create("http://localhost$endpointPath"),
+            HttpHeaders.EMPTY
+        )
+
+        val response = execute(resilienceDecoratorForError(cause), request())
+
+        assertFallback(response, ResponseCode.TIMEOUT, "$providerDisplayName request timed out")
+    }
+
+    @Test
+    fun `returns CONNECTION_ERROR fallback for a direct PrematureCloseException`() {
+        val response = execute(
+            resilienceDecoratorForError(PrematureCloseException.TEST_EXCEPTION),
+            request()
+        )
+
+        assertFallback(
+            response,
+            ResponseCode.CONNECTION_ERROR,
+            "Could not connect to $providerName service"
+        )
+    }
+
+    @Test
+    fun `returns UNKNOWN fallback for a WebClientResponseException outside HTTP error statuses`() {
+        val cause = WebClientResponseException(
+            302,
+            "Found",
+            HttpHeaders.EMPTY,
+            ByteArray(0),
+            StandardCharsets.UTF_8
+        )
+
+        val response = execute(resilienceDecoratorForError(cause), request())
+
+        assertFallback(response, ResponseCode.UNKNOWN, "$providerDisplayName request failed")
     }
 
     @Test
@@ -329,23 +431,26 @@ abstract class AbstractClientDecoratorTest<C : Any, D : Any, T : Any> {
         assertEquals(ResponseCode.HTTP_ERROR, response.techData.responseCode)
     }
 
-    private fun resilienceDecorator(readTimeoutMs: Long = 2_000): D {
-        val client = Feign.builder()
-            .contract(SpringMvcContract())
-            .encoder(JacksonEncoder())
-            .decoder(JacksonDecoder())
-            .options(
-                Request.Options(
-                    1_000,
-                    TimeUnit.MILLISECONDS,
-                    readTimeoutMs,
-                    TimeUnit.MILLISECONDS,
-                    true
-                )
-            )
-            .retryer(Retryer.NEVER_RETRY)
-            .target(clientClass, wireMock.baseUrl())
-        return createDecorator(client)
+    private fun resilienceDecorator(
+        readTimeoutMs: Long = 2_000,
+        baseUrl: String = wireMock.baseUrl()
+    ): D {
+        val httpClient = HttpClient.create()
+            .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 1_000)
+            .responseTimeout(Duration.ofMillis(readTimeoutMs))
+        val webClient = WebClient.builder()
+            .baseUrl(baseUrl)
+            .clientConnector(ReactorClientHttpConnector(httpClient))
+            .build()
+        return createDecorator(createClient(webClient))
+    }
+
+    private fun resilienceDecoratorForError(cause: Throwable): D {
+        val webClient = WebClient.builder()
+            .baseUrl("http://localhost")
+            .exchangeFunction { Mono.error(cause) }
+            .build()
+        return createDecorator(createClient(webClient))
     }
 
     private fun configureTimeLimiter(timeoutMs: Long) {

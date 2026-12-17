@@ -6,6 +6,8 @@ import dev.burufi.rewrite.aggr.model.ResponseSection
 import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.springframework.web.reactive.function.client.WebClient
+import reactor.core.publisher.Mono
 
 /**
  * Tests [AvailabilityClient] and [AvailabilityClientResilienceDecorator] against WireMock.
@@ -13,7 +15,6 @@ import org.junit.jupiter.api.Assertions.assertTrue
 class AvailabilityClientDecoratorTest :
     AbstractClientDecoratorTest<AvailabilityClient, AvailabilityClientResilienceDecorator, AvailabilityInfo>() {
 
-    override val clientClass = AvailabilityClient::class.java
     override val endpointPath = "/availability/details"
     override val providerName = "availability"
     override val providerDisplayName = "Availability"
@@ -27,6 +28,8 @@ class AvailabilityClientDecoratorTest :
         }
         """.trimIndent()
 
+    override fun createClient(webClient: WebClient) = AvailabilityClient(webClient)
+
     override fun createDecorator(client: AvailabilityClient) =
         AvailabilityClientResilienceDecorator(
             client,
@@ -35,10 +38,10 @@ class AvailabilityClientDecoratorTest :
             resilienceRegistries
         )
 
-    override fun execute(
+    override fun call(
         decorator: AvailabilityClientResilienceDecorator,
         request: ProductDetailsRequest
-    ): ResponseSection<AvailabilityInfo> = decorator.getDetails(request).block()!!
+    ): Mono<ResponseSection<AvailabilityInfo>> = decorator.getDetails(request)
 
     override fun assertBusinessData(data: AvailabilityInfo) {
         assertEquals("product-100", data.productId)

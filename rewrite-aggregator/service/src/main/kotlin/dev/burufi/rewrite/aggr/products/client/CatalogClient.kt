@@ -3,13 +3,24 @@ package dev.burufi.rewrite.aggr.products.client
 import dev.burufi.rewrite.aggr.model.ProductDetailsRequest
 import dev.burufi.rewrite.aggr.model.ProductInfo
 import dev.burufi.rewrite.aggr.model.ResponseSection
-import org.springframework.cloud.openfeign.FeignClient
-import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.core.ParameterizedTypeReference
+import org.springframework.http.MediaType
+import org.springframework.web.reactive.function.client.WebClient
+import reactor.core.publisher.Mono
 
-@FeignClient(name = "catalog", url = "\${downstream.catalog-url}")
-interface CatalogClient {
+class CatalogClient(
+    private val webClient: WebClient
+) {
+    fun getDetails(request: ProductDetailsRequest): Mono<ResponseSection<ProductInfo>> =
+        webClient.post()
+            .uri("/catalog/details")
+            .contentType(MediaType.APPLICATION_JSON)
+            .accept(MediaType.APPLICATION_JSON)
+            .bodyValue(request)
+            .retrieve()
+            .bodyToMono(responseType)
 
-    @PostMapping("/catalog/details")
-    fun getDetails(@RequestBody request: ProductDetailsRequest): ResponseSection<ProductInfo>
+    private companion object {
+        val responseType = object : ParameterizedTypeReference<ResponseSection<ProductInfo>>() {}
+    }
 }

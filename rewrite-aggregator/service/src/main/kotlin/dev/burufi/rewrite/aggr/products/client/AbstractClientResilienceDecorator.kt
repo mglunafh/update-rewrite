@@ -4,18 +4,19 @@ import dev.burufi.rewrite.aggr.model.ProductDetailsRequest
 import dev.burufi.rewrite.aggr.model.ResponseCode
 import dev.burufi.rewrite.aggr.model.ResponseSection
 import dev.burufi.rewrite.aggr.model.ResponseTechData
-import dev.burufi.rewrite.aggr.products.DownstreamCallExecutor
 import dev.burufi.rewrite.aggr.products.config.AggregatorProperties
 import dev.burufi.rewrite.aggr.products.config.ResilienceRegistries
-import feign.FeignException
-import feign.RetryableException
-import feign.codec.DecodeException
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException
 import io.github.resilience4j.reactor.bulkhead.operator.BulkheadOperator
 import io.github.resilience4j.reactor.circuitbreaker.operator.CircuitBreakerOperator
 import io.github.resilience4j.reactor.timelimiter.TimeLimiterOperator
+import io.netty.handler.timeout.ReadTimeoutException
 import org.slf4j.LoggerFactory
+import org.springframework.core.codec.CodecException
+import org.springframework.web.reactive.function.client.WebClientRequestException
+import org.springframework.web.reactive.function.client.WebClientResponseException
 import reactor.core.publisher.Mono
+import reactor.netty.http.client.PrematureCloseException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.util.concurrent.TimeUnit
@@ -37,12 +38,12 @@ abstract class AbstractClientResilienceDecorator<T>(
 
     protected fun execute(
         request: ProductDetailsRequest,
-        call: () -> ResponseSection<T>
+        call: () -> Mono<ResponseSection<T>>
     ): Mono<ResponseSection<T>> =
         Mono.defer {
             val startedAtNanos = System.nanoTime()
 
-            DownstreamCallExecutor.execute(call)
+            call()
                 .transformDeferred(BulkheadOperator.of(bulkhead))
                 .transformDeferred(TimeLimiterOperator.of(timeLimiter))
                 .transformDeferred(CircuitBreakerOperator.of(circuitBreaker))
@@ -88,35 +89,48 @@ abstract class AbstractClientResilienceDecorator<T>(
             ResponseCode.CIRCUIT_OPEN,
             "$providerDisplayName circuit is open"
         )
-        is TimeoutException -> Failure(ResponseCode.TIMEOUT, "$providerDisplayName request timed out")
-        is RetryableException -> cause.cause
-            ?.takeIf { it is SocketTimeoutException }
-            ?.let { Failure(ResponseCode.TIMEOUT, "$providerDisplayName request timed out") }
-            ?: Failure(
-                ResponseCode.CONNECTION_ERROR,
-                "Could not connect to $providerName service"
-            )
-        is DecodeException -> Failure(ResponseCode.UNKNOWN, "$providerDisplayName request failed")
-        is FeignException -> if (cause.status() in 400..599) {
+        is TimeoutException, is ReadTimeoutException, is SocketTimeoutException -> Failure(
+            ResponseCode.TIMEOUT,
+            "$providerDisplayName request timed out"
+        )
+        is ConnectException, is PrematureCloseException -> Failure(
+            ResponseCode.CONNECTION_ERROR,
+            "Could not connect to $providerName service"
+        )
+        is WebClientResponseException -> if (cause.statusCode.value() in 400..599) {
             Failure(
                 ResponseCode.HTTP_ERROR,
-                "$providerDisplayName service returned HTTP ${cause.status()}"
+                "$providerDisplayName service returned HTTP ${cause.statusCode.value()}"
             )
         } else {
             Failure(ResponseCode.UNKNOWN, "$providerDisplayName request failed")
         }
-        is SocketTimeoutException -> Failure(
-            ResponseCode.TIMEOUT,
-            "$providerDisplayName request timed out"
-        )
-        is ConnectException -> Failure(
-            ResponseCode.CONNECTION_ERROR,
-            "Could not connect to $providerName service"
-        )
+        is CodecException -> Failure(ResponseCode.UNKNOWN, "$providerDisplayName request failed")
+        is WebClientRequestException -> if (cause.hasTimeoutCause()) {
+            Failure(ResponseCode.TIMEOUT, "$providerDisplayName request timed out")
+        } else {
+            Failure(ResponseCode.CONNECTION_ERROR, "Could not connect to $providerName service")
+        }
         else -> cause.cause
             ?.takeIf { it !== cause }
             ?.let(::describeFailure)
             ?: Failure(ResponseCode.UNKNOWN, "$providerDisplayName request failed")
+    }
+
+    private fun Throwable.hasTimeoutCause(): Boolean {
+        var current: Throwable? = this
+        while (current != null) {
+            if (current is TimeoutException ||
+                current is ReadTimeoutException ||
+                current is SocketTimeoutException
+            ) {
+                return true
+            }
+            val next = current.cause
+            if (next === current) return false
+            current = next
+        }
+        return false
     }
 
     private companion object {

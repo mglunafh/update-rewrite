@@ -1,10 +1,10 @@
 # Aggregator Service
 
 A Spring Boot WebMVC service that aggregates product resolution, catalog,
-pricing, and availability data. It uses synchronous OpenFeign clients decorated
-with Resilience4j circuit breakers, time limiters, and semaphore bulkheads,
-Reactor `Mono` adapters for concurrent execution, and the shared Java models
-from the `model` submodule.
+pricing, and availability data. It uses nonblocking typed `WebClient` adapters
+decorated with Resilience4j circuit breakers, time limiters, and semaphore
+bulkheads, Reactor `Mono` orchestration for concurrent execution, and the
+shared Java models from the `model` submodule.
 
 ## API
 
@@ -132,7 +132,7 @@ which business data is unavailable.
 2. Create cold `Mono` adapters for the resolver, catalog, pricing, and
    availability calls.
 3. Subscribe to all four calls together with `Mono.zip`.
-4. Run the blocking decorated calls on Reactor's bounded elastic scheduler.
+4. Execute the decorated nonblocking calls through `WebClient`.
 5. Preserve all four returned sections and add the aggregator's top-level
    technical metadata.
 
@@ -156,21 +156,23 @@ service does not fabricate sections for calls that never happened. Total
 elapsed time for a successful name-based request normally approximates the
 resolution time plus the slowest of the three subsequent calls.
 
-The service calls `.block()` once at the servlet boundary. It does not use
-WebClient, coroutines, or WebFlux.
+The service still renders responses through Spring MVC and calls `.block()`
+once at the servlet boundary. Downstream calls use nonblocking `WebClient`;
+coroutines and a reactive server stack are not used in this stage.
 
 ## Errors and fallbacks
 
-Each Feign client has separate Resilience4j circuit-breaker and time-limiter
-instances, named with the original command key, and a provider-specific
-semaphore bulkhead. Blocking Feign calls still run on Reactor's bounded elastic
-scheduler.
+Each typed `WebClient` adapter has separate Resilience4j circuit-breaker and
+time-limiter instances, named with the original command key, and a
+provider-specific semaphore bulkhead. WebClient calls are already nonblocking.
 
-For downstream HTTP 4xx/5xx responses, the service attempts to decode the
-structured `ResponseSection` body with the application-context `ObjectMapper`.
-A valid downstream error section is reused unchanged, including its original
-`techData` and `elapsedMs`. The failed Feign call passes through the circuit
-breaker as a failure before the outer fallback decodes the response.
+For downstream HTTP 4xx/5xx responses, the failed WebClient call passes through
+the circuit breaker as a failure before the outer fallback attempts to decode
+the structured `ResponseSection` body from the `WebClientResponseException`
+with the application-context `ObjectMapper`. A valid downstream error section
+is reused unchanged, including its original `techData` and `elapsedMs`.
+Connection, read-timeout, and decoding failures are classified into local
+fallbacks.
 
 A local fallback is created when no usable structured error body is available,
 or when another failure occurs. Local fallbacks:
@@ -186,7 +188,7 @@ Supported response codes are:
 | Code | Meaning |
 | --- | --- |
 | `OK` | Successful provider or aggregator execution. |
-| `TIMEOUT` | Feign read timeout or Resilience4j TimeLimiter timeout. |
+| `TIMEOUT` | WebClient response/read timeout or Resilience4j TimeLimiter timeout. |
 | `CIRCUIT_OPEN` | The Resilience4j circuit breaker short-circuited the call. |
 | `CONNECTION_ERROR` | The downstream connection failed. |
 | `HTTP_ERROR` | A downstream HTTP error or invalid API request. |
@@ -229,6 +231,8 @@ downstream application or four separately deployed providers.
 | `CATALOG_URL` | `http://localhost:8081` | Catalog provider base URL. |
 | `PRICING_URL` | `http://localhost:8081` | Pricing provider base URL. |
 | `AVAILABILITY_URL` | `http://localhost:8081` | Availability provider base URL. |
+| `DOWNSTREAM_CONNECT_TIMEOUT_MS` | `1000` | WebClient connection timeout. |
+| `DOWNSTREAM_READ_TIMEOUT_MS` | `2000` | WebClient response/read timeout. |
 
 The corresponding YAML properties are:
 
@@ -241,14 +245,16 @@ downstream:
   catalog-url: ${CATALOG_URL:http://localhost:8081}
   pricing-url: ${PRICING_URL:http://localhost:8081}
   availability-url: ${AVAILABILITY_URL:http://localhost:8081}
+  connect-timeout-ms: ${DOWNSTREAM_CONNECT_TIMEOUT_MS:1000}
+  read-timeout-ms: ${DOWNSTREAM_READ_TIMEOUT_MS:2000}
 ```
 
 Default HTTP and Resilience4j settings:
 
 | Setting | Value |
 | --- | --- |
-| Feign connect timeout | 1000 ms |
-| Feign read timeout | 2000 ms |
+| WebClient connect timeout | 1000 ms |
+| WebClient response/read timeout | 2000 ms |
 | TimeLimiter timeout | 3000 ms |
 | Circuit sliding window | 10 seconds, time-based |
 | Minimum calls before circuit failure-rate evaluation | 20 |
@@ -262,8 +268,8 @@ Default HTTP and Resilience4j settings:
 | Maximum concurrent calls per provider bulkhead | 10 |
 | Bulkhead maximum wait duration | 0 ms |
 
-The longer TimeLimiter timeout allows Feign's read timeout to fire first during
-normal operation. All four providers use Resilience4j 2.3.0.
+The longer TimeLimiter timeout allows WebClient's response/read timeout to fire
+first during normal operation. All four providers use Resilience4j 2.3.0.
 
 ## Container image
 
@@ -287,6 +293,6 @@ compilation, tests, and runtime verification. From `rewrite-aggregator`, run:
 ./gradlew :service:test
 ```
 
-The test suite includes focused executor/decorator tests, request-validation
-tests, and random-port Spring Boot integration tests using `TestRestTemplate`
-and WireMock.
+The test suite includes focused WebClient adapter/decorator tests,
+request-validation tests, and random-port Spring Boot integration tests using
+`TestRestTemplate` and WireMock.

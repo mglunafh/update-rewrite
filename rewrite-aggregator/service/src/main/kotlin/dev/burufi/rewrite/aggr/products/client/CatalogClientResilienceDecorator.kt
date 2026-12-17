@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component
 
 @Component
 class CatalogClientResilienceDecorator(
-    private val catalogClient: CatalogClient,
+    private val client: CatalogClient,
     properties: AggregatorProperties,
     downstreamErrorResponseExtractor: DownstreamErrorResponseExtractor,
     resilienceRegistries: ResilienceRegistries
@@ -23,5 +23,5 @@ class CatalogClientResilienceDecorator(
     resilienceRegistries
 ) {
     fun getDetails(request: ProductDetailsRequest) =
-        execute(request) { catalogClient.getDetails(request) }
+        execute(request) { client.getDetails(request) }
 }

@@ -21,8 +21,8 @@ kotlin {
 dependencies {
     implementation(project(":model"))
     implementation(libs.spring.boot.starter.web)
+    implementation(libs.spring.boot.starter.webflux)
     implementation(libs.spring.boot.starter.actuator)
-    implementation(libs.spring.cloud.starter.openfeign)
     implementation(libs.resilience4j.spring.boot3)
     implementation(libs.resilience4j.reactor)
     implementation(libs.reactor.core)
@@ -34,16 +34,13 @@ dependencies {
         exclude(group = "org.junit.vintage", module = "junit-vintage-engine")
     }
     testImplementation(libs.reactor.test)
-    testImplementation(libs.feign.jackson)
     testImplementation(libs.wiremock.standalone)
 }
 
-val springCloudBom = libs.spring.cloud.dependencies.get()
 val resilience4jBom = libs.resilience4j.bom.get()
 
 dependencyManagement {
     imports {
-        mavenBom("${springCloudBom.module.group}:${springCloudBom.module.name}:${springCloudBom.versionConstraint.requiredVersion}")
         mavenBom("${resilience4jBom.module.group}:${resilience4jBom.module.name}:${resilience4jBom.versionConstraint.requiredVersion}")
     }
 }

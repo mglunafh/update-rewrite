@@ -2,8 +2,8 @@ package dev.burufi.rewrite.aggr.products.client
 
 import com.fasterxml.jackson.databind.ObjectMapper
 import dev.burufi.rewrite.aggr.model.ResponseSection
-import feign.FeignException
 import org.springframework.stereotype.Component
+import org.springframework.web.reactive.function.client.WebClientResponseException
 import java.io.IOException
 
 @Component
@@ -12,10 +12,10 @@ class DownstreamErrorResponseExtractor(
 ) {
 
     fun <T> extract(cause: Throwable, dataType: Class<T>): ResponseSection<T>? {
-        val exception = findFeignException(cause) ?: return null
-        if (exception.status() !in 400..599) return null
+        val exception = findWebClientResponseException(cause) ?: return null
+        if (exception.statusCode.value() !in 400..599) return null
 
-        val body = exception.contentUTF8()
+        val body = exception.responseBodyAsString
         if (body.isNullOrBlank()) return null
 
         val responseType = objectMapper.typeFactory.constructParametricType(
@@ -31,10 +31,10 @@ class DownstreamErrorResponseExtractor(
         }
     }
 
-    private fun findFeignException(cause: Throwable): FeignException? {
+    private fun findWebClientResponseException(cause: Throwable): WebClientResponseException? {
         var current: Throwable? = cause
         while (current != null) {
-            if (current is FeignException) return current
+            if (current is WebClientResponseException) return current
             val next = current.cause
             if (next === current) return null
             current = next
