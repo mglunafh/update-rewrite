@@ -1,5 +1,5 @@
 plugins {
-    id 'java-library'
+    `java-library`
 }
 
 repositories {
@@ -7,8 +7,8 @@ repositories {
 }
 
 dependencies {
-    compileOnly libs.lombok
-    annotationProcessor libs.lombok
+    compileOnly(libs.lombok)
+    annotationProcessor(libs.lombok)
 }
 
 java {
